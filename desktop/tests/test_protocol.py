@@ -4,7 +4,7 @@ import math
 import struct
 
 import pytest
-from slidebeam.net import protocol as p
+from slidex.net import protocol as p
 
 
 def test_token_shape_and_alphabet():
@@ -26,14 +26,14 @@ def test_invalid_tokens(bad):
 
 def test_pairing_uri_roundtrip():
     uri = p.build_pairing_uri("192.168.43.117", 8765, 8766, "K7M2QX")
-    assert uri == "slidebeam://192.168.43.117:8765:8766:K7M2QX"
+    assert uri == "slidex://192.168.43.117:8765:8766:K7M2QX"
     parsed = p.parse_pairing_uri(uri)
     assert parsed == p.PairingUri("192.168.43.117", 8765, 8766, "K7M2QX")
     assert str(parsed) == uri
 
 
 def test_pairing_uri_lowercase_token_is_upcased():
-    parsed = p.parse_pairing_uri("slidebeam://10.0.0.5:8765:8766:k7m2qx")
+    parsed = p.parse_pairing_uri("slidex://10.0.0.5:8765:8766:k7m2qx")
     assert parsed.token == "K7M2QX"
 
 
@@ -41,18 +41,18 @@ def test_pairing_uri_lowercase_token_is_upcased():
     "uri",
     [
         "http://10.0.0.5:8765:8766:K7M2QX",
-        "slidebeam:/10.0.0.5:8765:8766:K7M2QX",
-        "slidebeam://10.0.0.5:8765:8766",
-        "slidebeam://10.0.0.5:8765:8766:K7M2QX/",
-        "slidebeam://10.0.0.5:8765:8765:K7M2QX",
-        "slidebeam://10.0.0.5:0:8766:K7M2QX",
-        "slidebeam://10.0.0.5:70000:8766:K7M2QX",
-        "slidebeam://010.0.0.5:8765:8766:K7M2QX",
-        "slidebeam://127.0.0.1:8765:8766:K7M2QX",
-        "slidebeam://localhost:8765:8766:K7M2QX",
-        "slidebeam://10.0.0.5:8765:8766:ABC",
-        "slidebeam://10.0.0.5:8765:8766:K7M2QX?x=1",
-        "slidebeam://10.0.0.5 :8765:8766:K7M2QX",
+        "slidex:/10.0.0.5:8765:8766:K7M2QX",
+        "slidex://10.0.0.5:8765:8766",
+        "slidex://10.0.0.5:8765:8766:K7M2QX/",
+        "slidex://10.0.0.5:8765:8765:K7M2QX",
+        "slidex://10.0.0.5:0:8766:K7M2QX",
+        "slidex://10.0.0.5:70000:8766:K7M2QX",
+        "slidex://010.0.0.5:8765:8766:K7M2QX",
+        "slidex://127.0.0.1:8765:8766:K7M2QX",
+        "slidex://localhost:8765:8766:K7M2QX",
+        "slidex://10.0.0.5:8765:8766:ABC",
+        "slidex://10.0.0.5:8765:8766:K7M2QX?x=1",
+        "slidex://10.0.0.5 :8765:8766:K7M2QX",
         "",
     ],
 )

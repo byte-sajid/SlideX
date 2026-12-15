@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SlideBeam"
+rootProject.name = "SlideX"
 include(":app")

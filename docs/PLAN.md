@@ -1,13 +1,13 @@
-# SlideBeam — Architecture & Plan
+# SlideX — Architecture & Plan
 
-**Version:** 0.1.0 · **Status:** Phase 1 (design frozen) · **Last updated:** 2026-12-15
+**Version:** 1.0.0 · **Status:** shipped (Phases 1–5 complete) · **Last updated:** 2026-12-15
 
-SlideBeam is a local-network presentation remote composed of two apps:
+SlideX is a local-network presentation remote composed of two apps:
 
 | App | Platform | Role |
 |---|---|---|
-| **SlideBeam Desktop** | Windows 10/11 `.exe`, Linux `.deb` (X11 + Wayland fallback) | TCP command server, UDP motion sink, keyboard injector, transparent laser overlay, QR pairing window |
-| **SlideBeam Remote** | Android 8.0+ (API 26) `.apk` | QR pairing, slide buttons, hardware volume-key mapping, 60 Hz gyroscope → UDP stream, sensitivity + smoothing |
+| **SlideX Desktop** | Windows 10/11 `.exe`, Linux `.deb` (X11 + Wayland fallback) | TCP command server, UDP motion sink, keyboard injector, transparent laser overlay, QR pairing window |
+| **SlideX Remote** | Android 8.0+ (API 26) `.apk` | QR pairing, slide buttons, hardware volume-key mapping, 60 Hz gyroscope → UDP stream, sensitivity + smoothing |
 
 No cloud, no accounts, no internet dependency at runtime. Everything is peer-to-peer on the local L2/L3 network.
 
@@ -19,7 +19,7 @@ No cloud, no accounts, no internet dependency at runtime. Everything is peer-to-
 2. **Fail visible, never silently.** Every connection state, injected key, dropped packet burst and auth failure is surfaced in the desktop UI (status line + tray tooltip) and the Android status pill.
 3. **No placeholder code.** Each phase ends with something runnable and testable. `TODO` bodies are not allowed in committed code.
 4. **Provider-agnostic input injection.** A small `InputBackend` interface with `pynput` (Windows / X11) and `ydotool` / `wtype` (Wayland) implementations chosen at runtime.
-5. **Zero runtime config required.** Sensible defaults; optional `~/.config/slidebeam/config.json` for gain, port, token persistence, and laser appearance.
+5. **Zero runtime config required.** Sensible defaults; optional `~/.config/slidex/config.json` for gain, port, token persistence, and laser appearance.
 
 ---
 
@@ -28,7 +28,7 @@ No cloud, no accounts, no internet dependency at runtime. Everything is peer-to-
 ```
 ┌───────────────────────────── Android (Kotlin/Compose) ─────────────────────────────┐
 │  MainActivity                                                                      │
-│   ├── PairingScreen   CameraX + ML Kit QR → slidebeam://ip:tcp:udp:token            │
+│   ├── PairingScreen   CameraX + ML Kit QR → slidex://ip:tcp:udp:token            │
 │   │                   + manual IP/port/token entry                                  │
 │   ├── RemoteScreen    Next / Prev / Start(F5) / Exit(Esc) / Black(B) + LASER pad    │
 │   └── Settings        sensitivity slider, inversion, smoothing, haptics             │
@@ -103,7 +103,7 @@ Sending integrated angular displacement (not accumulated pixel deltas) means a l
 | QR | `qrcode==8.*` + `Pillow==11.*` | Rendered to a `QPixmap`, saved PNG for docs |
 | Key injection | `pynput==1.8.*`; `ydotool`/`wtype` binaries | Runtime-probed |
 | Networking | stdlib `socket`, `threading`, `json`, `struct` | No aiohttp/websockets dependency |
-| Packaging | PyInstaller 6.x + `dpkg-deb` + Inno Setup 6 | `slidebeam.spec` shared by both OSes |
+| Packaging | PyInstaller 6.x + `dpkg-deb` + Inno Setup 6 | `slidex.spec` shared by both OSes |
 
 Rationale: PyQt6 over Tkinter for a real translucent, always-on-top, click-through window; stdlib sockets over FastAPI/websockets because the protocol is tiny and we must ship a `.deb` with no service management.
 
@@ -131,7 +131,7 @@ SlideX/
 ├── desktop/
 │   ├── requirements.txt
 │   ├── run_dev.sh
-│   ├── slidebeam/
+│   ├── slidex/
 │   │   ├── __main__.py        # entrypoint: CLI args, config, QApplication bootstrap
 │   │   ├── app.py             # wires services + UI, single-instance guard
 │   │   ├── config.py          # dataclass config, load/save, paths
@@ -160,19 +160,19 @@ SlideX/
 │       ├── build.gradle.kts  proguard-rules.pro
 │       └── src/main/
 │           ├── AndroidManifest.xml
-│           ├── java/com/slidebeam/app/
-│           │   ├── MainActivity.kt  SlideBeamApp.kt
+│           ├── java/com/slidex/app/
+│           │   ├── MainActivity.kt  SlideXApp.kt
 │           │   ├── net/  (PairedHost, TcpClient, UdpMotionSender, ConnectionManager, Protocol)
 │           │   ├── sensor/ (GyroStreamer, Smoothing.kt)
 │           │   ├── scan/ (QrAnalyzer, QrScannerScreen)
 │           │   └── ui/   (PairingScreen, RemoteScreen, SettingsSheet, theme/)
 │           └── res/ (values, xml/backup_rules, mipmap icons)
 ├── build/
-│   ├── slidebeam.spec            # PyInstaller (onefile, windowed)
+│   ├── slidex.spec            # PyInstaller (onefile, windowed)
 │   ├── build_exe.ps1 / .bat      # Windows native build
-│   ├── windows/slidebeam.iss     # Inno Setup
+│   ├── windows/slidex.iss     # Inno Setup
 │   ├── build_deb.sh              # Linux .deb
-│   ├── linux/{control,postinst,prerm,slidebeam.desktop}
+│   ├── linux/{control,postinst,prerm,slidex.desktop}
 │   ├── build_apk.sh  make_keystore.sh  keystore.properties.example
 │   ├── make_icon.py              # deterministic PNG/ICO/ICNS generation (Pillow)
 │   └── .github/workflows/build.yml
@@ -194,33 +194,33 @@ SlideX/
 | Accidental whole-screen black | `black` is a toggle keystroke only; quitting resets `Esc` once to restore any blacked-out slideshow |
 | Single instance | TCP bind failure → second process refuses to start with a clear dialog (port already in use) |
 
-Threat model boundary: SlideBeam assumes a trusted-ish LAN and physical proximity. It is not a hardened remote-access tool and must not be exposed to the internet (documented in README).
+Threat model boundary: SlideX assumes a trusted-ish LAN and physical proximity. It is not a hardened remote-access tool and must not be exposed to the internet (documented in README).
 
 ---
 
 ## 6. Packaging strategy
 
 ### Windows `.exe`
-* PyInstaller `--onefile --windowed`, spec at `build/slidebeam.spec`, icon `assets/slidebeam.ico`, hidden imports `pynput.keyboard._win32`, `pynput.mouse._win32`.
-* Artifact: `dist/SlideBeam.exe` (~45–60 MB, PyQt6).
-* Installer: Inno Setup script adding Start-menu + Desktop shortcuts, `.pyw`-free, per-user install to `{localappdata}\SlideBeam`, plus firewall rules for TCP 8765 / UDP 8766 (both optional prompts).
+* PyInstaller `--onefile --windowed`, spec at `build/slidex.spec`, icon `assets/slidex.ico`, hidden imports `pynput.keyboard._win32`, `pynput.mouse._win32`.
+* Artifact: `dist/SlideX.exe` (~45–60 MB, PyQt6).
+* Installer: Inno Setup script adding Start-menu + Desktop shortcuts, `.pyw`-free, per-user install to `{localappdata}\SlideX`, plus firewall rules for TCP 8765 / UDP 8766 (both optional prompts).
 * **Primary reliable path:** GitHub Actions `windows-latest` job (native build). Secondary: local cross-build under Wine (`build/build_exe_wine.sh`) documented as best-effort, since PyQt6 + Wine + PyInstaller is fragile.
 
 ### Linux `.deb`
 * `build/build_deb.sh`: venv → PyInstaller onefile → stage `build/stage/`:
-  * `/opt/slidebeam/SlideBeam` (+ `assets/`)
-  * `/usr/bin/slidebeam` symlink wrapper
-  * `/usr/share/applications/slidebeam.desktop`
-  * `/usr/share/icons/hicolor/256x256/apps/slidebeam.png`
-  * `/usr/share/doc/slidebeam/` changelog + copyright
+  * `/opt/slidex/SlideX` (+ `assets/`)
+  * `/usr/bin/slidex` symlink wrapper
+  * `/usr/share/applications/slidex.desktop`
+  * `/usr/share/icons/hicolor/256x256/apps/slidex.png`
+  * `/usr/share/doc/slidex/` changelog + copyright
   * `DEBIAN/control`, `postinst`, `prerm`
 * Depends: `libxcb-cursor0, libxkbcommon-x11-0, libgl1, libegl1` (Qt 6.5+ X11 requirements) + Recommends `ydotool`.
 * Verified with `dpkg-deb --info`, `--contents`, install into a fresh `fakeroot` tree and `dpkg --dry-run`. `desktop-file-validate` must pass.
 
 ### Android `.apk`
-* `build/make_keystore.sh` generates `build/slidebeam-release.jks` (keytool) + gitignored `keystore.properties`.
+* `build/make_keystore.sh` generates `build/slidex-release.jks` (keytool) + gitignored `keystore.properties`.
 * `app/build.gradle.kts` reads `keystore.properties` if present → signed release; otherwise falls back to `signingConfigs.getByName("debug")` so `assembleRelease` never fails for contributors.
-* `build/build_apk.sh` → `./gradlew assembleRelease`, copies to `dist/SlideBeam-Remote-<version>.apk`, verifies with `apksigner verify --print-certs`.
+* `build/build_apk.sh` → `./gradlew assembleRelease`, copies to `dist/SlideX-Remote-<version>.apk`, verifies with `apksigner verify --print-certs`.
 
 ---
 
@@ -229,7 +229,7 @@ Threat model boundary: SlideBeam assumes a trusted-ish LAN and physical proximit
 | Phase | Deliverable | Exit criteria (verifiable) |
 |---|---|---|
 | **1** | docs + skeleton | 4 docs complete and consistent, dirs created |
-| **2** | Desktop app | `python -m slidebeam` runs; QR renders & decodes back to the exact URI; `pytest` green (protocol/laser/token/netinfo); fake TCP client drives keys end-to-end; overlay visible/click-through above a fullscreen window on X11; UDP motion moves the dot at 60 fps |
+| **2** | Desktop app | `python -m slidex` runs; QR renders & decodes back to the exact URI; `pytest` green (protocol/laser/token/netinfo); fake TCP client drives keys end-to-end; overlay visible/click-through above a fullscreen window on X11; UDP motion moves the dot at 60 fps |
 | **3** | Android app | `assembleDebug` succeeds; QR scanner decodes the desktop QR; buttons send correct commands; volume keys map to prev/next in remote screen; gyro stream increments a debug counter shown in UI |
 | **4** | Integration | Full loop phone→PC measured; packet loss 0 % over 60 s at 60 Hz; kill PC server → Android shows Disconnected ≤ 6 s → auto-reconnects; hotspot path tested; smoothing/gain tuned; firewall + error recovery documented |
 | **5** | Packaging | `.deb` builds and installs on this machine; `.exe` builds in CI (artifact uploaded); signed release `.apk` installs and runs; README complete with setup, Wayland notes, troubleshooting |

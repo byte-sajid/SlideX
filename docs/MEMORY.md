@@ -1,21 +1,59 @@
-# SlideBeam — Session Memory
+# SlideX — Session Memory
 
 Append-only log. Newest session at the top. Read this + `TASKS.md` at the start of every session; append here after every completed task block.
+
+## Session 005 — 2026-12-15 — Phase 5 complete (production builds: Windows, Linux, Android)
+
+**Shipped:** version 1.0.0 under the SlideX name, with real artifacts in `dist/`:
+
+| Artifact | Size | Contents |
+|---|---|---|
+| `dist/slidex_1.0.0_amd64.deb` | 67 MB | PyInstaller one-file binary, `.desktop` entry, 256 px hicolor icon, postinst/prerm, MIT copyright |
+| `dist/SlideX` | 68 MB | the same Linux binary, standalone |
+| `dist/SlideX.exe` | 29 MB | Windows one-file GUI exe (PE32+ x86-64) |
+| `dist/SlideX-1.0.0-setup.exe` | 31 MB | Inno Setup installer (per-user, shortcuts, firewall rules, uninstaller) |
+| `dist/SlideX-1.0.0.apk` | 29 MB | release-signed Android APK (`com.slidex.app`, minSdk 26, targetSdk 34) |
+
+- `build/make_icon.py` draws the laser-on-slide icon deterministically (Pillow) and writes desktop PNG/ICO + all five Android mipmaps.
+- `build/slidex.spec` is one spec for both OSes: `SPECPATH`-relative paths, per-platform pynput hidden imports, ~35 unused Qt modules excluded. **Fix:** PyQt6 calls `__import__("pkgutil")`, invisible to static analysis, so `pkgutil` is now an explicit hidden import — without it the frozen app died with `No module named 'pkgutil'`.
+- Linux: `build/build_deb.sh` builds in `build/.venv-build`, regenerates the icon, runs the test suite, PyInstaller, stages `/usr/bin/slidex` + desktop entry + icon, then `dpkg-deb --root-owner-group`. Payload verified by `dpkg-deb -x` + `--version` + `--headless-selftest` 13/13 (no passwordless sudo on this machine, so `apt install` itself is the user's step).
+- Windows: built locally under Wine 10 with Windows Python 3.12 (`build_exe_wine.sh` path) and Inno Setup 6.7.4. The installer was executed silently with `/CURRENTUSER /TASKS="desktopicon"` and verified to install into `%LOCALAPPDATA%\Programs\SlideX`, create a **Desktop shortcut** (`SlideX.lnk`) and a **Start Menu** shortcut, and write the uninstaller. Firewall rules are added on install and removed on uninstall (`RunOnceId`s set). The desktop shortcut task is checked by default.
+- Wine caveat (documented in TASKS): the Qt exe cannot be *run* inside Wine — `QtCore` reports `DLL load failed` even for plain `wine C:\Py312\python.exe -c "from PyQt6.QtCore import QPoint"`, i.e. a Wine/PyQt6 library gap, not a packaging bug. Native `windows-latest` CI (and any real Windows box) is the runtime check.
+- Android release signing: `build/make_keystore.sh` generates a 4096-bit RSA key, 10 000-day validity, random 32-char passwords, `android/release.jks` + `keystore.properties` at mode 600 (both git-ignored); `build/build_apk.sh` picks a JDK 17 that actually has `jlink` (a JRE 21 without it breaks AGP), runs unit tests + `assembleRelease`, verifies with `apksigner`, and copies to `dist/`.
+- Production APK installed on the real phone and re-tested end-to-end: authenticated to the desktop, NEXT injected (`pynput sent right`), laser toggled on/off, foreground notification present with Prev/Next/Disconnect actions.
+- `.github/workflows/build.yml`: three jobs (Linux deb + tests + selftest, Windows exe + Inno installer + packaged selftest, Android unit tests + debug/release APK with optional secret signing) and a tag-triggered release that uploads every artifact.
+- README rewritten for 1.0.0: features, quick start, artifact/installer table, release-signing secrets, Wayland backends, firewall, hotspot, troubleshooting, security model, repository layout.
+
+---
+
+## Session 004 — 2026-12-15 — Phase 4 completion (hardware tuning + interaction redesign)
+
+**Shipped:** real-phone validation, Android root-cause fixes, toggle-style laser, gravity-aware axis mapping, QR/mini-window fix, project renamed SlideBeam → SlideX.
+
+- Deleted `desktop/tools/fake_remote.py`; every validation since has used the physical Xiaomi 22101317C (`adb -s a8d24040523`).
+- Hardware numbers: 47–50 UDP packets/s sustained, apply→paint 8 ms, 0 drops in 60 s; dot moved ~700 px horizontally and ~220 px vertically between screenshots (both axes confirmed).
+- Android root causes fixed: `NetworkOnMainThreadException` → single-thread `UdpMotionSender`; re-center on every pong → edge-triggered via `wasConnected`; `ForegroundServiceDidNotStartInTimeException` → `startForegroundService()` once per connection edge and `startForeground()` on every service start.
+- Interaction redesign: hold-to-aim removed. One tap on the pad toggles LASER ON/OFF (`toggleLaser()`), zero-delta UDP packets keep the dot alive, dispose/quit/disconnect still forces it off. Copy: `TAP TO AIM` / `LASER ON`.
+- Axis bug (up/down worked, left/right did not): mapping now derives screen rates from gravity — `yaw = dot(ω, up)`, `pitch = dot(ω, horizontal(device X))`; upright reduces to `(-ω_y, +ω_x)`, fallback up `(0,1,0)`. JVM tests cover upright, flat, tilted and no-gravity.
+- `--diagnose` hardened: reports interfaces, backend, firewall hints and bind result even when the ports are busy (`Controller.static_diagnostics()`), with a test.
+- QR fix (user report: "mini window full qr code is not showing"): new `QrView` renders at whole-module size × DPR so it always fits; main layout lives in a `QScrollArea`; `startup_geometry()` clamps min/initial size to the available screen (min 760×520, start 980×700); one-column layout below 900 px with a full-size code; no trailing stretch in the pair card so spare space grows the code first.
+- Quality: desktop 101 tests + ruff clean, `--headless-selftest` 13/13, `--diagnose` with ports in use; Android 24 JVM tests + 1 instrumented ML Kit decode test.
+- Renamed the whole project to SlideX: package `slidex` / `com.slidex.app`, `slidex://` URI scheme, `SLIDEX_CONFIG_DIR`, `~/.config/slidex`, `ic_stat_slidex`, `SlideXApp`; 83 text files swept, zero `slidebeam` references remain.
 
 ---
 
 ## Session 003 — 2026-12-15 — Phase 3 complete (Android app)
 
 ### Built
-- `android/`: Gradle 8.7 / AGP 8.5.2 / Kotlin 1.9.24 project, package `com.slidebeam.app`, minSdk 26 / targetSdk 34, Compose (BOM 2024.10.01), CameraX 1.3.4, ML Kit bundled barcode 17.3.0, org.json frames, `java.net` sockets + coroutines.
+- `android/`: Gradle 8.7 / AGP 8.5.2 / Kotlin 1.9.24 project, package `com.slidex.app`, minSdk 26 / targetSdk 34, Compose (BOM 2024.10.01), CameraX 1.3.4, ML Kit bundled barcode 17.3.0, org.json frames, `java.net` sockets + coroutines.
 - `net/`: `Protocol.kt` (URI/token/IPv4 rules, `Action`, server-message parser, 20-byte motion codec), `PairedHost.kt` (+ `PairedHostStore`, `AppSettings`), `TcpClient.kt` (LF-framed read loop, heartbeat 2 s, 6 s pong watchdog, hello timeout), `UdpMotionSender.kt`, `ConnectionManager.kt` (singleton, `RemoteUiState`, backoff 0.5/1/2/4/5 s, laser hold/recenter/restore, notices), `NetworkMonitor.kt`.
 - `sensor/`: `Smoothing.kt` (pure: deadzone, EMA, `gyroToScreen`, integration, dt clamp), `GyroStreamer.kt` (uncalibrated preferred, bias-subtracted, 16 ms flush).
 - `scan/`: `QrAnalyzer.kt` (ML Kit, KEEP_ONLY_LATEST, debounce), `QrScannerScreen.kt` (CameraX preview, scrim + translucent instruction card, torch, permission states).
 - `ui/`: `theme/Theme.kt` (pure black + red, Material3 typography), `PairingScreen.kt` (recents, manual form with inline validation), `RemoteScreen.kt` (status, Prev/Next/Start/Black/Exit with confirm, hold-to-aim pad, banners), `SettingsSheet.kt` (sensitivity, deadzone, invert, haptics, session info, reconnect/disconnect/forget).
-- `RemoteService.kt` foreground service (`connectedDevice`) with ongoing notification (Prev / Next / Disconnect), `MainActivity.kt` (permissions, pair↔remote nav, volume keys, haptics), `util/Haptics.kt`, `ic_stat_slidebeam.xml`.
+- `RemoteService.kt` foreground service (`connectedDevice`) with ongoing notification (Prev / Next / Disconnect), `MainActivity.kt` (permissions, pair↔remote nav, volume keys, haptics), `util/Haptics.kt`, `ic_stat_slidex.xml`.
 - Tests: `ProtocolTest` (14), `SmoothingTest` (6), `PairedHostTest` (4) = 24 JVM cases; `QrDecodeTest` instrumented (bundled ML Kit decodes a real QR asset).
 
-### Verification (emulator `slidebeam34`, android-34 x86_64, headless)
+### Verification (emulator `slidex34`, android-34 x86_64, headless)
 | Check | Result |
 |---|---|
 | `./gradlew :app:testDebugUnitTest` | 24 passed |
@@ -26,7 +64,7 @@ Append-only log. Newest session at the top. Read this + `TASKS.md` at the start 
 | Commands | Next/Prev from buttons **and** volume keys → `pynput sent right/left` on the PC; F5, B, Esc all injected |
 | Laser | hold pad → UDP motion applied on desktop (`Motion: 2 applied · 3 received · laser ON`), red dot visible on screen; release → dot hidden |
 | Background | Home + notification shade: 3 actions, Prev/Next tapped → keys injected while activity stopped |
-| Resilience | `kill -9` desktop → banner "Desktop not reachable — is SlideBeam running?" + disabled controls; desktop restart → auto-reconnect in ~1 s |
+| Resilience | `kill -9` desktop → banner "Desktop not reachable — is SlideX running?" + disabled controls; desktop restart → auto-reconnect in ~1 s |
 | QR asset | 396×396 PNG generated from the pairing URI decodes exactly (also covered by cv2 on the desktop QR) |
 
 ### Bugs found and fixed this session
@@ -44,14 +82,14 @@ Append-only log. Newest session at the top. Read this + `TASKS.md` at the start 
 - Bundled ML Kit ships `libbarhopper_v3.so` for `arm64-v8a` and `x86_64` → works without Play Services and on the emulator.
 
 ### Next step to resume
-**Phase 4**: `desktop/tools/fake_remote.py` soak/latency script, measured 60 Hz packet loss + overlay CPU, default tuning (gain 900, deadzone 0.035, α 0.35, lerp 0.45), axis-sign matrix, hotspot path, failure recovery, long-run soak; then Phase 5 packaging (spec, deb, iss, keystore, release APK script, GH Actions, README).
+**Phase 4**: physical-phone validation (real gyro → UDP → desktop dot), overlay CPU, default tuning (gain 900, deadzone 0.035, α 0.35, lerp 0.45), grip-independent axis mapping, hotspot path, failure recovery, long-run soak; then Phase 5 packaging (spec, deb, iss, keystore, release APK script, GH Actions, README).
 
 ---
 
 ## Session 002 — 2026-12-15 — Phase 2 complete (desktop app)
 
 ### Built
-- `desktop/slidebeam/`: `config.py` (XDG paths, tolerant JSON load), `logging_setup.py`, `net/{protocol,netinfo,tcpserver,udpserver,discovery}.py`, `core/{laser,session,controller}.py`, `input/{backend,pynput_backend,external}.py`, `ui/{qr,icons,styles,laser_overlay,main_window,tray}.py`, `app.py`, `selftest.py`, `__main__.py`.
+- `desktop/slidex/`: `config.py` (XDG paths, tolerant JSON load), `logging_setup.py`, `net/{protocol,netinfo,tcpserver,udpserver,discovery}.py`, `core/{laser,session,controller}.py`, `input/{backend,pynput_backend,external}.py`, `ui/{qr,icons,styles,laser_overlay,main_window,tray}.py`, `app.py`, `selftest.py`, `__main__.py`.
 - `desktop/tests/`: 82 cases — protocol/URI/packet, laser math, auth limiter/registry, interface ranking, real-socket TCP + UDP e2e.
 - `desktop/pyproject.toml` (ruff + pytest config), `requirements*.txt`, `run_dev.sh`.
 
@@ -59,8 +97,8 @@ Append-only log. Newest session at the top. Read this + `TASKS.md` at the start 
 | Check | Result |
 |---|---|
 | `pytest` | 82 passed |
-| `ruff check slidebeam tests` | clean |
-| `python -m slidebeam --headless-selftest` | 14/14 checks, exit 0 |
+| `ruff check slidex tests` | clean |
+| `python -m slidex --headless-selftest` | 14/14 checks, exit 0 |
 | Real GUI + fake phone over TCP/UDP | keys injected: Right, Left, F5, b, Escape |
 | Laser dot | 113 red px at expected point when ON, 1 when OFF (dot renders and hides) |
 | QR content | rendered 333×333 pixmap decodes to the exact pairing URI (cv2) |
@@ -71,7 +109,7 @@ Append-only log. Newest session at the top. Read this + `TASKS.md` at the start 
 1. **Interleaved `state` pushes**: controller broadcasts `state` right after authenticate; the self-test and any client must read-until-type instead of assuming the next frame is `ack`. Added `recv_until()` in selftest; Android client must tolerate async pushes (already specified in PROTOCOL §2).
 2. **QR rescaling**: forcing the pixmap to exactly N px produced uneven module widths (296→300 NEAREST). Now the QR is emitted at whole-module size (333 px for size 340) — decodes reliably.
 3. **QCoreApplication garbage collection**: `QCoreApplication.instance() or QCoreApplication([])` without a retained reference let Python free the object, so queued signals stopped being delivered (selftest command dispatch silently failed). Fixed with a module-level `_qapp` + `_ensure_qapp()`.
-4. **Duplicate warning text** ("Keyboard injection unavailable — Keyboard injection unavailable: …") and duplicated window title (`… — SlideBeam` suffix from `setApplicationDisplayName`).
+4. **Duplicate warning text** ("Keyboard injection unavailable — Keyboard injection unavailable: …") and duplicated window title (`… — SlideX` suffix from `setApplicationDisplayName`).
 5. **`core/session.py` relative import** was `from .net.protocol`, should be `from ..net.protocol`.
 
 ### Decisions confirmed by measurements
@@ -131,4 +169,4 @@ Freeze architecture and protocol before any implementation; create persistent me
 **Defaults chosen if no answer:** straight through phases 2→5 with doc updates after each; ML Kit bundled; generate self-signed keystore; both build paths (CI primary).
 
 ### Next step to resume
-Answer the four questions above (or accept defaults), then start **Phase 2.1**: `desktop/slidebeam/config.py`, `logging_setup.py`, `net/protocol.py`, `net/netinfo.py`, `core/session.py`, and the `input/` backends, followed by their pytest files. First install `pynput` (`pip install -r desktop/requirements.txt`).
+Answer the four questions above (or accept defaults), then start **Phase 2.1**: `desktop/slidex/config.py`, `logging_setup.py`, `net/protocol.py`, `net/netinfo.py`, `core/session.py`, and the `input/` backends, followed by their pytest files. First install `pynput` (`pip install -r desktop/requirements.txt`).

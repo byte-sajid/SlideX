@@ -31,6 +31,8 @@ captures/
 # Build staging & artifacts (rebuilt by scripts)
 build/stage/
 build/.venv-build/
+build/pyinstaller/
+build/pyinstaller-win/
 dist/
 *.deb
 *.apk
@@ -44,3 +46,6 @@ Thumbs.db
 # Local scratch
 *.log
 tmp/
+
+# Test scratch
+desktop/tests/.tmp-config/

@@ -14,11 +14,11 @@ val keystoreProps = Properties().apply {
 val hasReleaseKeystore = keystoreFile.exists() && !keystoreProps.getProperty("storeFile").isNullOrBlank()
 
 android {
-    namespace = "com.slidebeam.app"
+    namespace = "com.slidex.app"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.slidebeam.app"
+        applicationId = "com.slidex.app"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

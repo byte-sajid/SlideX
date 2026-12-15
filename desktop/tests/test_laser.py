@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from slidebeam.core.laser import Bounds, LaserState
+from slidex.core.laser import Bounds, LaserState
 
 BOUNDS = Bounds(0, 0, 1920, 1080)
 
@@ -150,5 +150,37 @@ def test_center_and_bounds_change(laser: LaserState, clock: Clock):
 
 def test_snapshot_shape(laser: LaserState):
     snap = laser.snapshot()
-    assert set(snap) == {"active", "visible", "x", "y", "packets", "ignored"}
+    assert set(snap) == {
+        "active",
+        "visible",
+        "x",
+        "y",
+        "packets",
+        "ignored",
+        "apply_to_paint_ms",
+        "apply_to_paint_avg_ms",
+        "apply_to_paint_max_ms",
+    }
     assert snap["active"] is False
+
+
+def test_apply_to_paint_latency_is_measured(laser: LaserState, clock: Clock):
+    laser.laser_on()
+    laser.tick()
+    clock.advance(0.02)
+    assert laser.apply_motion(0.1, 0.0, seq=1) is True
+    clock.advance(0.008)
+    laser.tick()
+    snap = laser.snapshot()
+    assert snap["apply_to_paint_ms"] == pytest.approx(8.0, abs=0.01)
+    assert snap["apply_to_paint_avg_ms"] == pytest.approx(8.0, abs=0.01)
+    assert snap["apply_to_paint_max_ms"] == pytest.approx(8.0, abs=0.01)
+
+    clock.advance(0.016)
+    laser.apply_motion(0.1, 0.0, seq=2)
+    clock.advance(0.020)
+    laser.tick()
+    snap = laser.snapshot()
+    assert snap["apply_to_paint_ms"] == pytest.approx(20.0, abs=0.01)
+    assert snap["apply_to_paint_avg_ms"] == pytest.approx(14.0, abs=0.01)
+    assert snap["apply_to_paint_max_ms"] == pytest.approx(20.0, abs=0.01)

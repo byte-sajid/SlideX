@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development launcher: creates a venv on first run, then starts SlideBeam.
+# Development launcher: creates a venv on first run, then starts SlideX.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -10,4 +10,4 @@ if [[ ! -x .venv/bin/python ]]; then
   .venv/bin/pip install -r requirements.txt
 fi
 
-exec .venv/bin/python -m slidebeam "$@"
+exec .venv/bin/python -m slidex "$@"

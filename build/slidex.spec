@@ -1,0 +1,114 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller spec shared by the Windows and Linux builds.
+
+Usage (from the repo root):
+    pyinstaller --clean --noconfirm build/slidex.spec
+
+The same spec works on both platforms: ``icon`` is only applied where Windows
+and macOS understand it, and assets are always bundled under ``slidex/assets``
+so ``ui/icons.py`` finds them inside ``_MEIPASS``.
+"""
+
+import sys
+from pathlib import Path
+
+ROOT = Path(SPECPATH).resolve().parent
+DESKTOP = ROOT / "desktop"
+ENTRY = DESKTOP / "package_entry.py"
+ICON = DESKTOP / "slidex" / "assets" / "slidex.ico" if sys.platform == "win32" else DESKTOP / "slidex" / "assets" / "slidex.png"
+
+# pynput picks its platform backend by importing a private module at runtime,
+# which PyInstaller's static analysis cannot see.
+HIDDEN = [
+    # PyQt6 does __import__("pkgutil").extend_path(...), which static analysis
+    # cannot see; without this the frozen app dies on "No module named pkgutil".
+    "pkgutil",
+    "pynput.keyboard._base",
+    "pynput.mouse._base",
+    "pynput._util",
+]
+if sys.platform == "win32":
+    HIDDEN += ["pynput.keyboard._win32", "pynput.mouse._win32", "pynput._util.win32"]
+elif sys.platform.startswith("linux"):
+    HIDDEN += ["pynput.keyboard._xorg", "pynput.mouse._xorg", "pynput._util.xorg"]
+
+# Qt modules SlideX never uses; excluding them roughly halves the bundle.
+EXCLUDES = [
+    "PyQt6.QtMultimedia",
+    "PyQt6.QtMultimediaWidgets",
+    "PyQt6.QtWebEngineCore",
+    "PyQt6.QtWebEngineWidgets",
+    "PyQt6.QtWebChannel",
+    "PyQt6.QtQml",
+    "PyQt6.QtQuick",
+    "PyQt6.QtQuick3D",
+    "PyQt6.QtQuickWidgets",
+    "PyQt6.QtPdf",
+    "PyQt6.QtPdfWidgets",
+    "PyQt6.QtBluetooth",
+    "PyQt6.QtNfc",
+    "PyQt6.QtPositioning",
+    "PyQt6.QtSensors",
+    "PyQt6.QtSerialPort",
+    "PyQt6.QtSql",
+    "PyQt6.QtTest",
+    "PyQt6.QtXml",
+    "PyQt6.QtDesigner",
+    "PyQt6.QtHelp",
+    "PyQt6.QtOpenGL",
+    "PyQt6.QtOpenGLWidgets",
+    "PyQt6.Qt3DCore",
+    "PyQt6.Qt3DRender",
+    "PyQt6.QtCharts",
+    "PyQt6.QtDataVisualization",
+    "PyQt6.QtNetworkAuth",
+    "PyQt6.QtRemoteObjects",
+    "PyQt6.QtScxml",
+    "PyQt6.QtSpatialAudio",
+    "PyQt6.QtStateMachine",
+    "PyQt6.QtTextToSpeech",
+    "PyQt6.QtWebSockets",
+    "tkinter",
+    "unittest",
+    "pydoc_data",
+]
+
+a = Analysis(
+    [str(ENTRY)],
+    pathex=[str(DESKTOP)],
+    binaries=[],
+    datas=[
+        (str(DESKTOP / "slidex" / "assets"), "slidex/assets"),
+        (str(ROOT / "docs"), "docs"),
+    ],
+    hiddenimports=HIDDEN,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=EXCLUDES,
+    noarchive=False,
+    optimize=0,
+)
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    name="SlideX",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=str(ICON),
+)

@@ -4,16 +4,16 @@ import socket
 import time
 
 import pytest
-from slidebeam.core.laser import Bounds, LaserState
-from slidebeam.core.session import ClientInfo, ClientRegistry, TokenStore
-from slidebeam.net.protocol import pack_motion
+from slidex.core.laser import Bounds, LaserState
+from slidex.core.session import ClientInfo, ClientRegistry, TokenStore
+from slidex.net.protocol import pack_motion
 
 TOKEN = "K7M2QX"
 
 
 @pytest.fixture()
 def udp_server():
-    from slidebeam.net.udpserver import UdpServer
+    from slidex.net.udpserver import UdpServer
 
     tokens = TokenStore(token=TOKEN)
     registry = ClientRegistry()

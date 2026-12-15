@@ -1,0 +1,16 @@
+Package: slidex
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: @ARCH@
+Installed-Size: @SIZE_KB@
+Maintainer: SlideX contributors <slidex@users.noreply.github.com>
+Homepage: https://github.com/byte-sajid/SlideX
+Description: presentation remote and gyroscope laser pointer
+ SlideX turns an Android phone into a presentation remote: next/previous
+ slide, start/end slideshow, black screen, and a laser dot that follows the
+ phone's gyroscope on top of the projected slide.
+ .
+ Everything runs on the local network. No account, no cloud, no telemetry.
+ The desktop app shows a QR code; the SlideX Android app scans it once and
+ reconnects automatically afterwards.

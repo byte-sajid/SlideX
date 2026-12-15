@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 
 import pytest
-from slidebeam.core.session import (
+from slidex.core.session import (
     AuthLimiter,
     ClientInfo,
     ClientRegistry,

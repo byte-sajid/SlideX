@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 
 import pytest
-from slidebeam.core.session import AuthLimiter, ClientRegistry, TokenStore
+from slidex.core.session import AuthLimiter, ClientRegistry, TokenStore
 
 TOKEN = "K7M2QX"
 
@@ -27,17 +27,9 @@ def pump_until(condition: Callable[[], bool], timeout: float = 3.0) -> bool:
     return condition()
 
 
-@pytest.fixture(scope="session", autouse=True)
-def qapp():
-    from PyQt6.QtCore import QCoreApplication
-
-    app = QCoreApplication.instance() or QCoreApplication([])
-    yield app
-
-
 @pytest.fixture()
 def tcp_server():
-    from slidebeam.net.tcpserver import TcpServer
+    from slidex.net.tcpserver import TcpServer
 
     tokens = TokenStore(token=TOKEN)
     limiter = AuthLimiter()
@@ -52,7 +44,7 @@ def tcp_server():
         welcome_factory=lambda session: {
             "type": "welcome",
             "session": session,
-            "server": "SlideBeam",
+            "server": "SlideX",
             "features": ["laser"],
         },
     )
@@ -227,7 +219,7 @@ def test_token_rotation_kicks_clients_and_old_token_fails(tcp_server):
 
 
 def test_port_in_use_raises(tcp_server):
-    from slidebeam.net.tcpserver import TcpServer
+    from slidex.net.tcpserver import TcpServer
 
     server, tokens, _registry, _events, _limiter = tcp_server
     second = TcpServer(

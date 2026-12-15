@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from slidebeam.net.netinfo import (
+from slidex.net.netinfo import (
     HOTSPOT_PREFIXES,
     InterfaceInfo,
     rank_interfaces,
@@ -50,3 +50,22 @@ def test_label_mentions_network_kind():
     label = InterfaceInfo("wlan0", "192.168.43.2").label
     assert "192.168.43.2" in label and "hotspot" in label
     assert "default route" in InterfaceInfo("eth0", "192.168.1.5", is_default=True).label
+
+
+def test_firewall_hints_cover_linux():
+    from slidex.net.netinfo import firewall_hints
+
+    hints = firewall_hints(8765, 8766, platform="linux")
+    assert "8765/tcp" in hints["linux_ufw"]
+    assert "8766/udp" in hints["linux_ufw"]
+    assert "8765/tcp" in hints["linux_firewalld"]
+    assert "windows_netsh" not in hints
+
+
+def test_firewall_hints_cover_windows():
+    from slidex.net.netinfo import firewall_hints
+
+    hints = firewall_hints(8765, 8766, platform="win32")
+    assert "localport=8765" in hints["windows_netsh"]
+    assert "localport=8766" in hints["windows_netsh"]
+    assert "linux_ufw" not in hints

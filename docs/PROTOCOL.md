@@ -1,8 +1,8 @@
-# SlideBeam Wire Protocol — v1
+# SlideX Wire Protocol — v1
 
-**Status:** frozen for v1.0.0 · Any change requires a `v` bump and matching changes in `desktop/slidebeam/net/protocol.py` + `android/.../net/Protocol.kt` + this document.
+**Status:** frozen for v1.0.0 · Any change requires a `v` bump and matching changes in `desktop/slidex/net/protocol.py` + `android/.../net/Protocol.kt` + this document.
 
-Ports are defaults, overridable in `~/.config/slidebeam/config.json`.
+Ports are defaults, overridable in `~/.config/slidex/config.json`.
 
 | Channel | Transport | Default port | Purpose |
 |---|---|---|---|
@@ -17,19 +17,19 @@ All multi-byte integers/floats in the UDP packet are **little-endian**. TCP is U
 ## 1. Pairing URI (QR payload)
 
 ```
-slidebeam://<ip>:<tcp_port>:<udp_port>:<token>
+slidex://<ip>:<tcp_port>:<udp_port>:<token>
 ```
 
 Example (131 chars fits any QR version ≤ 5 at EC level M):
 
 ```
-slidebeam://192.168.43.117:8765:8766:K7M2QX
+slidex://192.168.43.117:8765:8766:K7M2QX
 ```
 
 **Grammar**
 
 ```
-uri        = "slidebeam://" ipv4 ":" port ":" port ":" token
+uri        = "slidex://" ipv4 ":" port ":" port ":" token
 ipv4       = dec-octet 3("." dec-octet)          ; dotted-quad, no leading zeros
 dec-octet  = "0" / %x31-39 *2DIGIT                ; 0-255 (validated by parser)
 port       = 1*5DIGIT                             ; 1-65535
@@ -46,12 +46,12 @@ token-char = %x32-39 / %x41-48 / %x4A-4E / %x50-5A ; 2-9 and A-Z minus I and O
 
 **Parsing rules (both sides must implement identically)**
 
-1. Scheme must be exactly `slidebeam://` (case-insensitive) — reject `http`, `slidebeam:/`, whitespace, and anything after the token (no trailing `/`).
+1. Scheme must be exactly `slidex://` (case-insensitive) — reject `http`, `slidex:/`, whitespace, and anything after the token (no trailing `/`).
 2. Split the remainder on `:` → exactly 4 fields.
 3. Validate IP with `ipaddress.IPv4Address` (desktop) / `InetAddresses`-style manual check (Android) — reject hostnames, IPv6, `0.0.0.0`, multicast, and loopback (`127.*`) for the desktop side.
 4. Ports: int, `1 ≤ p ≤ 65535`, `tcp_port != udp_port`.
 5. Token: exactly `^[2-9A-HJKMNP-Z]{6}$` after upper-casing.
-6. Any failure → `InvalidPairingUri(reason)`; Android shows "Invalid QR code — not a SlideBeam code" and stays on the scanner.
+6. Any failure → `InvalidPairingUri(reason)`; Android shows "Invalid QR code — not a SlideX code" and stays on the scanner.
 
 ---
 
@@ -70,7 +70,7 @@ token-char = %x32-39 / %x41-48 / %x4A-4E / %x50-5A ; 2-9 and A-Z minus I and O
 Sent immediately after a valid `hello`. First server message on every connection.
 
 ```json
-{"v":1,"type":"welcome","session":"9f3c1a","server":"SlideBeam","version":"0.1.0",
+{"v":1,"type":"welcome","session":"9f3c1a","server":"SlideX","version":"1.0.0",
  "os":"linux","screen":{"x":0,"y":0,"width":1920,"height":1080},
  "features":["laser","udp","volume","recenter"],
  "heartbeat_ms":2000,"max_delta_rad":0.35}
@@ -132,7 +132,7 @@ Desktop is quitting (tray → Quit). Client should show "Desktop closed" and not
 #### `hello` (required first message, within 5000 ms of connect)
 
 ```json
-{"v":1,"type":"hello","token":"K7M2QX","device":"Pixel 7","app":"0.1.0","udp":true}
+{"v":1,"type":"hello","token":"K7M2QX","device":"Pixel 7","app":"1.0.0","udp":true}
 ```
 
 | field | required | notes |
@@ -262,33 +262,41 @@ Total 20 bytes; no padding with `<`. Any packet whose length ≠ 20 is dropped (
 
 ### 3.3 Sender behaviour (Android)
 
-* Sensor: `Sensor.TYPE_GYROSCOPE` (rad/s, device frame). Register at `SENSOR_DELAY_GAME` (~50 Hz); if `TYPE_GYROSCOPE_UNCALIBRATED` is available prefer it minus the bias estimate.
-* Per sample:
+* Sensors: `TYPE_GYROSCOPE_UNCALIBRATED` minus its bias estimate when present, else `TYPE_GYROSCOPE`; plus `TYPE_GRAVITY` (fallback: low-passed `TYPE_ACCELEROMETER`). Both register at `SENSOR_DELAY_GAME` (~50 Hz) on a private `HandlerThread`, never on the main thread.
+* Per sample (`dt` from `SensorEvent.timestamp`, clamped to 100 ms):
   ```
-  wx = -event.values[1]   # yaw → screen X  (device Y axis, sign per §3.4)
-  wy =  event.values[0]   # pitch → screen Y
+  (yaw, pitch) = screenRates(ω, up)      # gravity-aware, §3.4
+  dx_rate = -yaw   (invert_x flips it)
+  dy_rate = +pitch (invert_y flips it)
   apply deadzone: |w| < dz → 0
   low-pass: s = s + α·(w − s)
-  delta += s · dt_s        # dt from SensorEvent.timestamp
+  delta += s · dt_s · sensitivity
   ```
-* Every ~16 ms (`LASER_TICK_MS`), if `|delta| > 0`, send one packet with the accumulated deltas and reset the accumulator. Skipped ticks send nothing (keeps 60 Hz max, no keepalive spam).
-* On press: send TCP `cmd laser_on`, then one UDP packet with `CENTER` + zeros (seq 0), then begin streaming.
-* On release: send TCP `cmd laser_off`; stop streaming immediately.
-* On connection loss during hold: stop streaming; when reconnected while still held, re-send `laser_on` + `CENTER`.
-* UDP socket: single `DatagramSocket`, `soTimeout=0`, fire-and-forget; `IOException` → count and continue (never crash the stream thread).
+* Every ~16 ms (`LASER_TICK_MS`) send one packet with the accumulated deltas and reset the accumulator. **Zero deltas are sent as well**: the desktop stops showing the dot after `auto_hide_ms` without packets, so a phone that is held still must keep the ~60 Hz stream alive (cheap, see §3.5).
+* The laser is a **toggle**, not a press-and-hold: the first tap sends TCP `cmd laser_on`, one `CENTER` packet (seq 0), then begins streaming; the next tap sends `cmd laser_off` and stops streaming immediately.
+* On connection loss while the toggle is on: stop the sensors, close the UDP socket, leave the toggle on. On the reconnect edge re-send `laser_on` + `CENTER` and restart streaming exactly once per reconnection — never on every heartbeat, which would re-center the dot every 2 s.
+* UDP socket: single `DatagramSocket`, `soTimeout=0`, fire-and-forget; `IOException` → count and keep going (never crash the stream thread). Sends run on one dedicated executor so `seq` stays ordered and the sensor callback never blocks.
 
 ### 3.4 Axis mapping (device → dot) and tuning
 
-Phone held in **portrait**, screen facing the presenter, top edge up. Device axes: `+X` right, `+Y` up (top edge), `+Z` out of the screen.
+A gyroscope measures rotation, so the mapping must know which way is up. The phone's gravity vector `g` (points away from the ground) gives the true vertical, and aiming is grip-independent:
 
-| Motion the presenter makes | Device rotation | Dominant gyro component | Dot should move |
-|---|---|---|---|
-| Rotate wrist right (yaw right) | negative about `+Y` | `gyro[1] < 0` | right |
-| Rotate wrist left | positive about `+Y` | `gyro[1] > 0` | left |
-| Tilt top of phone away (pitch up) | positive about `+X` | `gyro[0] > 0` | up |
-| Tilt top of phone toward self | negative about `+X` | `gyro[0] < 0` | down |
+```
+u = normalize(g)
+yaw   = ω · u                                 # rotation about true vertical
+h     = normalize(X − (X·u)·u)                # horizontal projection of device X
+pitch = ω · h
+dx = -yaw, dy = +pitch                        # dot-space: +dy = up
+```
 
-Therefore: `dx = -gyro[1]·gain`, `dy = +gyro[0]·gain` (dot-space: `+dy` = up).
+With the phone **upright** (portrait, screen facing the presenter, top edge up) `u ≈ +Y`, so this reduces to the familiar `dx = -gyro[1]`, `dy = +gyro[0]`. With the phone **flat** (screen up) `u ≈ +Z`, so yaw is read from `gyro[2]` — mapping a fixed axis instead made left/right completely dead in that grip. Without any gravity source the sender assumes upright.
+
+| Motion the presenter makes | Rotation axis (any grip) | Dot should move |
+|---|---|---|
+| Rotate wrist right (yaw right) | about `u`, negative | right |
+| Rotate wrist left | about `u`, positive | left |
+| Tilt top of phone away (pitch up) | about `h`, positive | up |
+| Tilt top of phone toward self | about `h`, negative | down |
 
 Defaults: `deadzone = 0.035 rad/s`, `α = 0.35`, `sensitivity = 1.0` (multiplies integrated deltas before sending), desktop `GAIN_PX_PER_RAD = 900`.
 
@@ -322,7 +330,7 @@ Command flood protection: >30 `cmd` frames/second sustained for 2 s → `error:"
 
 ---
 
-## 5. Desktop config file (`~/.config/slidebeam/config.json`)
+## 5. Desktop config file (`~/.config/slidex/config.json`)
 
 Created on first run; unknown keys ignored; invalid values fall back to defaults with a log warning.
 
@@ -355,12 +363,12 @@ Created on first run; unknown keys ignored; invalid values fall back to defaults
 Broadcast to `255.255.255.255:8767` every 2 s (also to each interface's directed broadcast where determinable):
 
 ```json
-{"v":1,"magic":"SLIDEBEAM","name":"sajid-desktop","ip":"192.168.43.117","tcp":8765,"udp":8766}
+{"v":1,"magic":"SLIDEX","name":"sajid-desktop","ip":"192.168.43.117","tcp":8765,"udp":8766}
 ```
 
 * **No token** is ever broadcast — discovery only fills host/ports; the token is still typed manually (or scanned). This keeps a leaked broadcast from granting control.
 * Android listens for 3 s on "Find on network", lists unique `(ip, name)` entries, and merges them with manual entry. If the sub-net has no broadcast reachability, manual entry remains.
-* Receivers must ignore beacons whose `magic != "SLIDEBEAM"` or `v != 1`.
+* Receivers must ignore beacons whose `magic != "SLIDEX"` or `v != 1`.
 
 ---
 

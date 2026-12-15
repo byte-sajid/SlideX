@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SlideX
+GenericName=Presentation Remote
+Comment=Phone remote and gyroscope laser pointer for presentations
+Exec=slidex
+Icon=slidex
+Terminal=false
+Categories=Office;Presentation;Utility;
+Keywords=presentation;remote;laser;slides;powerpoint;keynote;
+StartupNotify=true
+StartupWMClass=SlideX

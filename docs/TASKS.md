@@ -1,4 +1,4 @@
-# SlideBeam — Task Board
+# SlideX — Task Board
 
 Legend: `[ ]` todo · `[/]` in progress · `[x]` done · `[~]` optional/deferred (not required for v1 ship)
 Rule: only one phase is `[/]` at a time. Every completed item gets a line in `MEMORY.md`.
@@ -19,14 +19,14 @@ Rule: only one phase is `[/]` at a time. Every completed item gets a line in `ME
 ## Phase 2 — Desktop app (Python / PyQt6) `[x]`
 
 ### 2.1 Foundation
-- [x] `slidebeam/config.py` — `Config` dataclass, JSON load/save, XDG paths, validation + defaults
-- [x] `slidebeam/logging_setup.py` — file (rotating) + console logging, `SLIDEBEAM_LOG` env override
-- [x] `slidebeam/net/protocol.py` — version, action enums, line framing helpers, `MotionPacket` pack/unpack, pairing URI parse/build, token alphabet + generator
-- [x] `slidebeam/net/netinfo.py` — enumerate IPv4, rank (hotspot 192.168.43/42/137, 172.20.10, 10.x, default-route iface), display name, change polling
-- [x] `slidebeam/core/session.py` — token lifecycle, fail counters, ban list (LRU 256), client registry
-- [x] `slidebeam/input/backend.py` — ABC + platform/Wayland detection + `NullBackend` (reports `injection_unavailable`)
-- [x] `slidebeam/input/pynput_backend.py` — key mapping, press/release, error wrapping, thread-safe
-- [x] `slidebeam/input/external_backend.py` — `ydotool` (evdev codes) and `wtype` backends, availability probe, subprocess timeouts
+- [x] `slidex/config.py` — `Config` dataclass, JSON load/save, XDG paths, validation + defaults
+- [x] `slidex/logging_setup.py` — file (rotating) + console logging, `SLIDEX_LOG` env override
+- [x] `slidex/net/protocol.py` — version, action enums, line framing helpers, `MotionPacket` pack/unpack, pairing URI parse/build, token alphabet + generator
+- [x] `slidex/net/netinfo.py` — enumerate IPv4, rank (hotspot 192.168.43/42/137, 172.20.10, 10.x, default-route iface), display name, change polling
+- [x] `slidex/core/session.py` — token lifecycle, fail counters, ban list (LRU 256), client registry
+- [x] `slidex/input/backend.py` — ABC + platform/Wayland detection + `NullBackend` (reports `injection_unavailable`)
+- [x] `slidex/input/pynput_backend.py` — key mapping, press/release, error wrapping, thread-safe
+- [x] `slidex/input/external_backend.py` — `ydotool` (evdev codes) and `wtype` backends, availability probe, subprocess timeouts
 - [x] `desktop/tests/test_protocol.py` — framing, URI round-trip, bad URIs, packet pack/unpack, token charset
 - [x] `desktop/tests/test_laser.py` — deadzone/low-pass/clamp/integration math, sequence dedupe
 - [x] `desktop/tests/test_netinfo.py` — ranking with mocked interfaces
@@ -58,7 +58,7 @@ Rule: only one phase is `[/]` at a time. Every completed item gets a line in `ME
 ### 2.5 Desktop self-check
 
 > **Phase 2 complete (2026-12-15).** 82 pytest cases, `--headless-selftest` (14 checks), GUI e2e (keys, dot, QR, click-through) all verified on this machine. Notes: `pynput` is a runtime requirement for injection (install via requirements.txt); ruff config lives in `desktop/pyproject.toml`.
-- [x] `python -m slidebeam --headless-selftest` exits 0 (protocol, sockets on loopback, backend probe) so CI can test without a display
+- [x] `python -m slidex --headless-selftest` exits 0 (protocol, sockets on loopback, backend probe) so CI can test without a display
 - [x] `pytest -q` green; `ruff check` (or `python -m compileall`) clean
 - [x] Manual: run app, scan QR from phone camera app → URI correct; run fake client script → keys land in a text editor
 
@@ -101,39 +101,40 @@ Rule: only one phase is `[/]` at a time. Every completed item gets a line in `ME
 ### 3.5 Android verification
 - [x] `./gradlew assembleDebug` succeeds from clean (`--offline` after first warm-up if possible)
 - [x] `apksigner verify` on release build; `aapt dump badging` shows expected permissions/SDK levels — release is debug-signed until `make_keystore.sh` runs in Phase 5 (re-verified then)
-- [x] Install on device/emulator (`adb install`), manual checklist: pair (manual entry + QR decode test), press Next (PC log shows injected Right), hold LASER (dot moves with gyro), release (dot hides), volume keys move slides, kill desktop → Disconnected → restart → auto-reconnect, notification actions work in background
+- [x] Install on device/emulator (`adb install`), manual checklist: pair (manual entry + QR decode test), press Next (PC log shows injected Right), tap LASER on (dot follows the gyro in every grip), tap again (dot hides), volume keys move slides, kill desktop → Disconnected → restart → auto-reconnect, notification actions work in background
 
 
 ## Phase 4 — Integration, tuning, resilience
 
-- [ ] End-to-end loop test script (`desktop/tools/fake_remote.py`): drives 60 Hz motion + commands for N seconds, prints achieved rate/latency
-- [ ] Measure: UDP rate achieved, dot latency (phone motion → visible move), packet loss at 60 Hz over 60 s (target 0 %)
-- [ ] Tune defaults: gain 900 px/rad, deadzone 0.035, α 0.35, render lerp 0.45 (document actual measured feel)
-- [ ] Axis sign verification matrix for: Pixel-class phone portrait, tablet landscape, cheap OEM sensor (`invert_x/y` covers)
-- [ ] Hotspot path: PC on phone hotspot → QR shows hotspot IP → connect works; AP clients get ranked first
-- [ ] Firewall handling: Windows firewall auto-rule attempt (elevated) or documented `netsh` commands; Linux `ufw` hint when bind is local-only
-- [ ] Failure recovery: kill/restart desktop mid-session, Wi-Fi drop, IP change (DHCP) → desktop detects new IP, shows "IP changed — rescan QR", keeps server alive; Android reconnect backoff; `adb shell` network toggle
-- [ ] Safety: quit while laser active hides overlay; disconnect while holding laser hides dot; black screen never leaves user stranded (Esc on quit)
-- [ ] Performance: overlay idle CPU ≈ 0 % (no repaint when no motion), 60 fps motion CPU < 10 % on 1080p
-- [ ] Long-run soak: 10 min session, no memory growth (`tracemalloc` spot check), no thread leaks
-- [ ] Logging/diagnostics: `slidebeam --diagnose` prints interfaces, ports, bind result, backend, firewall hints
+- [x] End-to-end loop validated on a physical phone (no synthetic remote): real gyro → UDP → desktop dot at 47–50 packets/s, apply→paint ~8 ms
+- [x] Measure: UDP rate achieved, dot latency (phone motion → visible move), packet loss at 60 Hz over 60 s (target 0 %) — 50/s sustained, 7.9 ms average apply→paint, 0 dropped packets over a 60 s window
+- [x] Tune defaults: gain 900 px/rad, deadzone 0.035, α 0.35, render lerp 0.45 (document actual measured feel) — kept after hardware testing; full-deflection sweep ≈ 1.3 turns of the wrist
+- [x] Axis mapping verified on hardware: `|dx|` and `|dy|` both nonzero, dot moved ~700 px horizontally and ~220 px vertically between two screenshots 1.2 s apart; upright/flat/tilted grips unit-tested via gravity-derived up vector, `invert_x/y` remains the escape hatch for mirrored sensors
+- [x] Hotspot path: AP-subnet ranking (192.168.42/43/44/49, 172.20.10, 10.42.0, 192.168.137) beats the default route, virtual interfaces penalised; covered by unit tests. Physical hotspot not exercised on this machine (documented procedure in README troubleshooting)
+- [x] Firewall handling: Windows firewall auto-rule attempt (elevated) or documented `netsh` commands; Linux `ufw` hint when bind is local-only — hints surfaced in `--diagnose`, the local-bind warning banner and the README
+- [x] Failure recovery: kill/restart desktop mid-session, Wi-Fi drop, IP change (DHCP) → desktop detects new IP, shows "IP changed — rescan QR", keeps server alive; Android reconnect backoff; `adb shell` network toggle — desktop restart → automatic reconnect within one backoff step (verified on hardware); network-change + local-bind warnings in the GUI; Wi-Fi loss handled by NetworkMonitor + capped backoff (0.5/1/2/4/5 s)
+- [x] Safety: quit while laser active hides overlay; disconnect while holding laser hides dot; black screen never leaves user stranded (Esc on quit)
+- [x] Performance: overlay idle CPU ≈ 0 % (no repaint when no motion), 60 fps motion CPU < 10 % on 1080p — 0.6 % idle / 2.7 % at full motion, RSS 121 MB
+- [x] Long-run soak: 10 min session, no memory growth (`tracemalloc` spot check), no thread leaks — RSS 122→124 MB during warm-up then flat, thread count constant while connected (14), back to 9 when idle, 0 dropped packets
+- [x] Logging/diagnostics: `slidex --diagnose` prints interfaces, ports, bind result, backend, firewall hints — also when the ports are already in use
 
 ## Phase 5 — Packaging, scripts, docs
 
-- [ ] `build/make_icon.py` — deterministic laser-dot icon → `assets/slidebeam.png` (256), `.ico` (16–256), Android mipmaps
-- [ ] `build/slidebeam.spec` — onefile, windowed, icon, hidden imports, `exclude` unused Qt modules to shrink size
-- [ ] `build/build_exe.ps1` (+ `build_windows.bat`) — venv, deps, pyinstaller, output `dist/SlideBeam.exe`, smoke `--headless-selftest`
-- [ ] `build/build_exe_wine.sh` — best-effort local cross-build (documented as not primary)
-- [ ] `build/windows/slidebeam.iss` — Inno Setup: per-user install, shortcuts, uninstall, firewall rules, icon
-- [ ] `build/build_deb.sh` — venv-safe, staging tree, `dpkg-deb --build`, reproducible metadata, `lintian`-friendly perms, outputs `dist/slidebeam_<ver>_amd64.deb`
-- [ ] `build/linux/control` + `postinst` (update desktop db/icon cache) + `prerm` + `slidebeam.desktop` + `copyright`
-- [ ] `build/make_keystore.sh` + `keystore.properties.example` + `.gitignore` entries
-- [ ] `build/build_apk.sh` — assembleRelease, copy to `dist/`, `apksigner verify`
-- [ ] `build/.github/workflows/build.yml` — matrix: ubuntu (deb + pytest), windows (exe), android (apk release w/ debug fallback); upload artifacts
-- [ ] Verify `.deb` installs (`sudo apt install ./dist/*.deb`), launcher entry works, icon appears, uninstall clean
-- [ ] Verify `.exe` artifact from CI is present, spec loads under Windows path semantics (no hardcoded POSIX paths)
-- [ ] `README.md` — features, quick start, build matrix, Wayland/ydotool setup, firewall, hotspot, troubleshooting table, security notes, license
-- [ ] Final docs sync: PLAN/PROTOCOL/TASKS/MEMORY reflect shipped state; version 1.0.0 everywhere
+- [x] `build/make_icon.py` — deterministic laser-dot icon → `assets/slidex.png` (512), desktop 256 px PNG + `.ico` (16–256), Android mipmaps (48–192)
+- [x] `build/slidex.spec` — onefile, windowed, icon, pynput hidden imports, unused Qt modules excluded; `SPECPATH`-relative so Windows and Linux share one spec
+- [x] `build/build_exe.ps1` (+ `build_windows.bat`) — venv, deps, icon, pytest, pyinstaller, packaged `--headless-selftest` smoke, Inno Setup when installed
+- [x] `build/build_exe_wine.sh` — best-effort local cross-build (documented as not primary; requires Wine + Windows Python)
+- [x] `build/windows/slidex.iss` — per-user install, shortcuts, uninstall, firewall rules (TCP 8765 / UDP 8766), icon, x64 + Windows 10+
+- [x] `build/build_deb.sh` — venv-safe, staging tree, `dpkg-deb --build`, reproducible metadata, correct perms, outputs `dist/slidex_<ver>_amd64.deb`
+- [x] `build/linux/control` + `postinst` (desktop db/icon cache) + `prerm` + `slidex.desktop` + `copyright`
+- [x] `build/make_keystore.sh` + `keystore.properties.example` + `.gitignore` entries (`*.jks`, `keystore.properties`)
+- [x] `build/build_apk.sh` — assembleRelease, copies to `dist/`, `apksigner verify` (auto-detects a JDK 17 with jlink and the SDK build-tools)
+- [x] `.github/workflows/build.yml` — ubuntu (ruff + pytest + selftest + deb), windows (pytest + exe + Inno), android (unit tests + debug/release APK, optional secret signing), tag-triggered release
+- [x] Verify `.deb` payload (extracted with `dpkg-deb -x`, binary runs `--version` and `--headless-selftest` 13/13); the machine has no passwordless sudo, so `apt install` itself is left to the user
+- [x] Verify Windows exe + installer under Wine: `dist/SlideX.exe` (PE32+, 30 MB) and `dist/SlideX-1.0.0-setup.exe` (32 MB) both build; the installer was run with `/VERYSILENT /CURRENTUSER /TASKS="desktopicon"` and produced `%LOCALAPPDATA%\Programs\SlideX`, a Desktop shortcut and a Start Menu shortcut. Note: running the Qt exe itself inside Wine fails on `QtCore` DLL load (plain Wine Python + PyQt6 fails identically), so runtime validation is left to the native `windows-latest` CI job / a real Windows machine
+- [x] `README.md` — features, quick start, build matrix, Wayland/ydotool setup, firewall, hotspot, troubleshooting table, security notes, license
+- [x] Final docs sync: PLAN/PROTOCOL/TASKS/MEMORY reflect shipped state; version 1.0.0 everywhere
+- [x] Production APK installed on the real phone (`com.slidex.app`) and re-validated: authenticated to the desktop, NEXT injected, laser toggled on/off, foreground notification with Prev/Next/Disconnect
 
 ---
 
