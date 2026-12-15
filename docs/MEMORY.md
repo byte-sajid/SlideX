@@ -2,6 +2,21 @@
 
 Append-only log. Newest session at the top. Read this + `TASKS.md` at the start of every session; append here after every completed task block.
 
+## Session 006 — 2026-12-15 — CI green, signed release, branding
+
+**Shipped:** the first public release, fully verified from the published assets, plus the README/branding pass.
+
+- CI (`.github/workflows/build.yml`) is green end-to-end on `windows-latest` + `ubuntu-latest`: run `49506522700` (push) and `49507062822` (tag). Two bugs found while bringing it up:
+  1. The packaged exe is a **windowed** binary — PowerShell does not wait for GUI processes, so `$LASTEXITCODE` read the wrong process. Fixed with `Start-Process -Wait -PassThru` + `.ExitCode`.
+  2. Reading the version through nested Python quoting broke on `cmd`. Replaced with `Select-String -Pattern '__version__\s*=\s*"([^"]+)"'` + `$Matches[1]`.
+- Android **release signing in CI**: generated `android/release.jks` locally (4096-bit RSA, 10 000 days), then stored the four secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) with `gh secret set`. The first tag run produced a **debug-signed** APK because the secrets were absent; the tag was re-pushed and the rebuilt APK now verifies as `CN=SlideX, OU=Mobile, O=SlideX` with SHA-256 `fb950599…9ea0e`, byte-identical certificate to the local `dist/` build.
+- Release `v1.0.0` (https://github.com/byte-sajid/SlideX/releases/tag/v1.0.0) carries 6 assets: `SlideX` (79.7 MB), `SlideX.exe` (43.7 MB), `SlideX-1.0.0-setup.exe` (45.5 MB), `slidex_1.0.0_amd64.deb` (78.7 MB), `SlideX-1.0.0.apk` (30.2 MB), `SlideX-1.0.0-debug.apk` (33.7 MB).
+- Published artifacts re-verified from the **downloads**, not from `dist/`: extracted the release `.deb` → `usr/bin/slidex --headless-selftest` = 13/13; `aapt2 dump badging` → `com.slidex.app`, versionName `1.0.0`, label `SlideX`; `apksigner verify` → release cert.
+- Branding: `build/make_branding.py` renders deterministic Pillow assets — `assets/banner.png` (1280×400, gradient, laser beam, wordmark, platform chips), `assets/social-preview.png` (1280×640), and framed screenshots (rounded corners + soft shadow) from real desktop/phone captures. README now opens with the banner, badge row, a two-up screenshot hero, a "Why SlideX" table, the download/installer matrix, architecture diagram, troubleshooting, privacy model and a developer card. Screenshots are real: desktop at 980×700 with the phone connected, phone showing `Connected · 5 ms` + `Desktop · 192.168.1.192:8765`.
+- Note: GitHub exposes **no API** for the repository social-preview image (Settings → Social preview is web-UI only); `assets/social-preview.png` is ready to drag in.
+
+---
+
 ## Session 005 — 2026-12-15 — Phase 5 complete (production builds: Windows, Linux, Android)
 
 **Shipped:** version 1.0.0 under the SlideX name, with real artifacts in `dist/`:
