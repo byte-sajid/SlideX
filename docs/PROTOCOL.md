@@ -1,6 +1,6 @@
 # SlideX Wire Protocol — v1
 
-**Status:** frozen for v1.0.0 · Any change requires a `v` bump and matching changes in `desktop/slidex/net/protocol.py` + `android/.../net/Protocol.kt` + this document.
+**Status:** frozen for v1.0.1 · Any change requires a `v` bump and matching changes in `desktop/slidex/net/protocol.py` + `android/.../net/Protocol.kt` + this document.
 
 Ports are defaults, overridable in `~/.config/slidex/config.json`.
 
@@ -70,7 +70,7 @@ token-char = %x32-39 / %x41-48 / %x4A-4E / %x50-5A ; 2-9 and A-Z minus I and O
 Sent immediately after a valid `hello`. First server message on every connection.
 
 ```json
-{"v":1,"type":"welcome","session":"9f3c1a","server":"SlideX","version":"1.0.0",
+{"v":1,"type":"welcome","session":"9f3c1a","server":"SlideX","version":"1.0.1",
  "os":"linux","screen":{"x":0,"y":0,"width":1920,"height":1080},
  "features":["laser","udp","volume","recenter"],
  "heartbeat_ms":2000,"max_delta_rad":0.35}
@@ -132,7 +132,7 @@ Desktop is quitting (tray → Quit). Client should show "Desktop closed" and not
 #### `hello` (required first message, within 5000 ms of connect)
 
 ```json
-{"v":1,"type":"hello","token":"K7M2QX","device":"Pixel 7","app":"1.0.0","udp":true}
+{"v":1,"type":"hello","token":"K7M2QX","device":"Pixel 7","app":"1.0.1","udp":true}
 ```
 
 | field | required | notes |

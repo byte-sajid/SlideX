@@ -1,6 +1,6 @@
 # SlideX — Architecture & Plan
 
-**Version:** 1.0.0 · **Status:** shipped (Phases 1–5 complete) · **Last updated:** 2026-12-15
+**Version:** 1.0.1 · **Status:** shipped (Phases 1–5 complete) · **Last updated:** 2026-12-15
 
 SlideX is a local-network presentation remote composed of two apps:
 

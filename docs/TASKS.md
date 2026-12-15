@@ -138,6 +138,17 @@ Rule: only one phase is `[/]` at a time. Every completed item gets a line in `ME
 
 ---
 
+## Phase 6 — 1.0.1 hotfix (Windows laser freeze + console flash)
+
+- [x] Root cause: `MainWindow` refreshed the interface list on the **GUI thread** every 3 s; on Windows that shells out to `ipconfig`, which allocates a console window (black terminal flashing) and blocks painting until it returns — the 60 fps laser overlay visibly froze. The bundled build had no `psutil`, so the shell-out happened on every scan.
+- [x] `netinfo._run_quiet()` runs every helper with `CREATE_NO_WINDOW` + hidden `STARTUPINFO` on Windows, so `ipconfig` can never open a console again
+- [x] Interface enumeration moved to a daemon worker thread (`MainWindow._scan_interfaces`) and applied through a queued `interfaces_ready` signal; the overlay timer keeps running regardless of network-scan latency
+- [x] `psutil` is now a runtime dependency and a PyInstaller hidden import; Windows only falls back to `ipconfig` when psutil finds no interface (Linux still uses `ip`, with `ifconfig` as fallback)
+- [x] Regression tests: hidden-console flags, psutil-first ordering, ipconfig fallback, missing-helper resilience — desktop suite now 105 tests, `ruff` clean
+- [x] Version bump to 1.0.1 (desktop + Android `versionCode 2`), README/PROTOCOL/PLAN and Inno default updated, banner regenerated
+
+---
+
 ## Backlog (explicitly out of v1)
 - [~] Bluetooth HID fallback (no Wi-Fi)
 - [~] macOS build

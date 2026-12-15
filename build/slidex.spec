@@ -23,6 +23,9 @@ HIDDEN = [
     # PyQt6 does __import__("pkgutil").extend_path(...), which static analysis
     # cannot see; without this the frozen app dies on "No module named pkgutil".
     "pkgutil",
+    # Optional fast path in netinfo._from_psutil(); bundled so the frozen app
+    # never needs ipconfig (which used to flash a console window).
+    "psutil",
     "pynput.keyboard._base",
     "pynput.mouse._base",
     "pynput._util",

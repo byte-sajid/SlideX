@@ -2,6 +2,21 @@
 
 Append-only log. Newest session at the top. Read this + `TASKS.md` at the start of every session; append here after every completed task block.
 
+## Session 007 — 2026-12-15 — 1.0.1: Windows laser freeze + console flash
+
+**Report:** on Windows the laser dot froze after a few seconds and a terminal window appeared and disappeared. Reproduced from the code path, fixed, shipped as 1.0.1.
+
+- Root cause: `MainWindow` had a `QTimer` at 3000 ms calling `_refresh_interfaces()`, which called `netinfo.snapshot()` **on the GUI thread**. On Windows `_enumerate()` always appended `_from_ipconfig()`, i.e. `subprocess.run(["ipconfig"])`. Two consequences: (1) a GUI (console-less) process starting a console program makes Windows allocate a **new console window** — the black flash; (2) the GUI thread is blocked for the duration of `ipconfig` (100 ms–3 s, worse with dead VPN adapters, timeout was 3.0 s), so the 16 ms overlay timer stopped and the dot froze. The 2 s interface cache never helped because the timer fired at 3 s, and the frozen 1.0.0 build had no `psutil`, so ipconfig was the only source.
+- Fix, three layers:
+  1. `_quiet_console_kwargs()` / `_run_quiet()` in `netinfo.py`: every helper command now runs with `CREATE_NO_WINDOW` (+ hidden `STARTUPINFO`/`SW_HIDE`). Applies to `ipconfig`, `ip`, `ifconfig`.
+  2. psutil is a real dependency (`requirements.txt`) and a PyInstaller hidden import; Windows now calls `ipconfig` **only** when psutil yields no interface. psutil never spawns a process.
+  3. Interface scans run on a daemon thread; results arrive through the queued `MainWindow.interfaces_ready` signal and are applied to the combo/QR on the GUI thread. The first scan stays synchronous (before `show()`) so the QR is correct on the first frame.
+- Tests: added hidden-console, psutil-first, ipconfig-fallback and missing-helper cases → **105 desktop tests pass**, `ruff` clean. Offscreen smoke test confirmed a background scan lands (`scan_busy` resets, QR URI set) while the event loop stays responsive.
+- Version 1.0.1 everywhere: desktop `__version__`, Android `versionCode 2` / `versionName 1.0.1`, README artifact names, Inno default `#define Version`, PLAN, PROTOCOL examples, banner chip.
+- Verification on Linux (same Python path): tests, ruff, packaged `.deb` rebuilt → `--headless-selftest` 13/13; the Windows-specific behaviour is covered by unit tests and validated by the native `windows-latest` CI job.
+
+---
+
 ## Session 006 — 2026-12-15 — CI green, signed release, branding
 
 **Shipped:** the first public release, fully verified from the published assets, plus the README/branding pass.

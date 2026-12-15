@@ -41,11 +41,11 @@ Grab everything from the **[latest release](https://github.com/byte-sajid/SlideX
 
 | Platform | File | What it does |
 |---|---|---|
-| **Windows 10/11** | `SlideX-1.0.0-setup.exe` | Installer: Desktop + Start Menu shortcuts, firewall rules, uninstaller. Per-user, no admin prompt. |
+| **Windows 10/11** | `SlideX-1.0.1-setup.exe` | Installer: Desktop + Start Menu shortcuts, firewall rules, uninstaller. Per-user, no admin prompt. |
 | **Windows portable** | `SlideX.exe` | Single executable, no Python required. |
-| **Linux (Debian/Ubuntu)** | `slidex_1.0.0_amd64.deb` | Installs `/usr/bin/slidex`, an application-menu entry and the icon. |
+| **Linux (Debian/Ubuntu)** | `slidex_1.0.1_amd64.deb` | Installs `/usr/bin/slidex`, an application-menu entry and the icon. |
 | **Linux portable** | `SlideX` | Single executable. |
-| **Android 8.0+** | `SlideX-1.0.0.apk` | Release-signed app (`com.slidex.app`). |
+| **Android 8.0+** | `SlideX-1.0.1.apk` | Release-signed app (`com.slidex.app`). |
 
 > The phone and the laptop must be on the same network. Venue Wi-Fi with AP isolation? Use the phone's hotspot — see [Hotspot mode](#hotspot-mode).
 
@@ -53,12 +53,12 @@ Grab everything from the **[latest release](https://github.com/byte-sajid/SlideX
 
 ### 1 · Desktop
 
-**Windows** — run `SlideX-1.0.0-setup.exe`, then launch **SlideX** from the Desktop or Start Menu.
+**Windows** — run `SlideX-1.0.1-setup.exe`, then launch **SlideX** from the Desktop or Start Menu.
 
 **Linux** — install the package:
 
 ```bash
-sudo apt install ./slidex_1.0.0_amd64.deb
+sudo apt install ./slidex_1.0.1_amd64.deb
 slidex
 ```
 
@@ -72,10 +72,10 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 ### 2 · Phone
 
-Install `SlideX-1.0.0.apk`, open it, tap **Scan QR** and point the camera at the QR in the desktop window. Manual entry (`IP:TCP:UDP:TOKEN`) is available under the scan button.
+Install `SlideX-1.0.1.apk`, open it, tap **Scan QR** and point the camera at the QR in the desktop window. Manual entry (`IP:TCP:UDP:TOKEN`) is available under the scan button.
 
 ```bash
-adb install -r -g SlideX-1.0.0.apk
+adb install -r -g SlideX-1.0.1.apk
 ```
 
 <sub>MIUI/Xiaomi: if `adb install` says `INSTALL_FAILED_USER_RESTRICTED`, enable *Developer options → Install via USB* and retry.</sub>
@@ -116,10 +116,10 @@ Full wire format, timers and error codes: [`docs/PROTOCOL.md`](docs/PROTOCOL.md)
 
 | Target | Command | Output |
 |---|---|---|
-| Linux package | `./build/build_deb.sh` | `dist/SlideX`, `dist/slidex_1.0.0_amd64.deb` |
-| Windows exe + installer | `powershell -File build\build_exe.ps1` | `dist\SlideX.exe`, `dist\SlideX-1.0.0-setup.exe` |
-| Windows from Linux | `./build/build_exe_wine.sh`, then `ISCC build\windows\slidex.iss /DVersion=1.0.0` | best effort (Wine + Windows Python + Inno Setup 6) |
-| Android APK | `./build/make_keystore.sh` then `./build/build_apk.sh` | `dist/SlideX-1.0.0.apk` |
+| Linux package | `./build/build_deb.sh` | `dist/SlideX`, `dist/slidex_1.0.1_amd64.deb` |
+| Windows exe + installer | `powershell -File build\build_exe.ps1` | `dist\SlideX.exe`, `dist\SlideX-1.0.1-setup.exe` |
+| Windows from Linux | `./build/build_exe_wine.sh`, then `ISCC build\windows\slidex.iss /DVersion=1.0.1` | best effort (Wine + Windows Python + Inno Setup 6) |
+| Android APK | `./build/make_keystore.sh` then `./build/build_apk.sh` | `dist/SlideX-1.0.1.apk` |
 | Everything | GitHub Actions → **build** workflow | artifacts + tagged release |
 
 Requirements: Python 3.11+ (3.12 recommended), JDK 17 for Android, Inno Setup 6.3+ for the Windows installer. CI runs the full matrix on every push and publishes a release for `v*` tags.

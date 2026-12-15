@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QTimer, QUrl
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import (
     QBoxLayout,
@@ -63,6 +64,11 @@ def startup_geometry(min_w: int = 760, min_h: int = 520, w: int = 980, h: int = 
 
 
 class MainWindow(QMainWindow):
+    #: Result of a background interface scan: ``list[(label, ip)]``. Emitted
+    #: from the worker thread and delivered to ``_apply_interfaces`` by Qt's
+    #: queued connection, so the GUI thread never waits on ipconfig/psutil.
+    interfaces_ready = pyqtSignal(object)
+
     def __init__(self, controller: Controller, config: Config, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.controller = controller
@@ -71,6 +77,7 @@ class MainWindow(QMainWindow):
         self._interfaces: list[tuple[str, str]] = []  # (label, ip)
         self._closing = False
         self._tray_available = False
+        self._scan_busy = False
 
         self.setWindowTitle("Presentation Remote")
         self.setWindowIcon(app_icon())
@@ -80,7 +87,10 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._connect_signals()
-        self._refresh_interfaces(force=True)
+        self.interfaces_ready.connect(self._apply_interfaces)
+        # First scan is synchronous so the QR code is correct before the window
+        # is shown; it happens once, before the event loop, so nothing can stall.
+        self._apply_interfaces(self._scan_entries())
         self._refresh_qr()
         self._refresh_state()
 
@@ -352,7 +362,7 @@ class MainWindow(QMainWindow):
         self.export_btn.clicked.connect(self._export_qr)
         self.reveal_btn.clicked.connect(self._toggle_reveal)
         self.regen_btn.clicked.connect(self._regenerate_token)
-        self.refresh_btn.clicked.connect(lambda: self._refresh_interfaces(force=True))
+        self.refresh_btn.clicked.connect(self._refresh_interfaces)
         self.recheck_btn.clicked.connect(self._recheck_backend)
         self.laser_test_btn.clicked.connect(self._test_laser)
         self.docs_btn.clicked.connect(self._open_readme)
@@ -364,14 +374,41 @@ class MainWindow(QMainWindow):
             "only devices that scanned it can send commands."
         )
 
-    def _refresh_interfaces(self, force: bool = False) -> None:
+    def _scan_entries(self) -> list[tuple[str, str]]:
+        """Enumerate interfaces; safe to call from a worker thread."""
         try:
             ranked, _default = snapshot()
         except Exception as exc:  # pragma: no cover - defensive
             log.warning("interface scan failed: %s", exc)
-            ranked = []
-        entries = [(iface.label, iface.ip) for iface in ranked]
-        if not force and entries == self._interfaces:
+            return []
+        return [(iface.label, iface.ip) for iface in ranked]
+
+    def _refresh_interfaces(self) -> None:
+        """Start a background scan.
+
+        Enumerating interfaces may run ``ipconfig`` (Windows fallback), which can
+        block for seconds. Keeping it off the GUI thread means the 60 fps laser
+        overlay keeps painting while the network list refreshes.
+        """
+        if self._scan_busy:
+            return
+        self._scan_busy = True
+        threading.Thread(
+            target=self._scan_interfaces,
+            name="slidex-interface-scan",
+            daemon=True,
+        ).start()
+
+    def _scan_interfaces(self) -> None:
+        entries = self._scan_entries()
+        try:
+            self.interfaces_ready.emit(entries)
+        except RuntimeError:  # pragma: no cover - window destroyed mid-scan
+            pass
+
+    def _apply_interfaces(self, entries: list[tuple[str, str]]) -> None:
+        self._scan_busy = False
+        if entries == self._interfaces:
             return
         previous_ip = self._selected_ip()
         previous_entries = self._interfaces

@@ -137,17 +137,52 @@ def _from_psutil() -> list[InterfaceInfo]:
         return []
 
 
-def _from_ip_command() -> list[InterfaceInfo]:
-    """Linux: parse ``ip -4 -o addr show``."""
+def _quiet_console_kwargs() -> dict[str, object]:
+    """Extra ``subprocess`` arguments that keep helper tools invisible on Windows.
+
+    The desktop app is a GUI (``console=False``) process. Windows allocates a
+    brand-new console window for every console program a GUI process starts,
+    even when stdout/stderr are redirected — so ``ipconfig`` would flash a black
+    terminal every time the interface list refreshes. ``CREATE_NO_WINDOW``
+    prevents that; ``STARTUPINFO``/``SW_HIDE`` covers older launchers.
+    """
+    if sys.platform != "win32":
+        return {}
+    kwargs: dict[str, object] = {}
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if creation_flags:
+        kwargs["creationflags"] = creation_flags
+    startup_info_cls = getattr(subprocess, "STARTUPINFO", None)
+    if startup_info_cls is not None:  # pragma: no cover - Windows only
+        info = startup_info_cls()
+        info.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 1)
+        info.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+        kwargs["startupinfo"] = info
+    return kwargs
+
+
+def _run_quiet(cmd: list[str], *, timeout: float, encoding: str | None = None) -> str:
+    """Run a short helper command and return stdout, or ``""`` when it fails."""
+    extra: dict[str, object] = {"encoding": encoding} if encoding else {}
     try:
-        out = subprocess.run(
-            ["ip", "-4", "-o", "addr", "show"],
+        return subprocess.run(
+            cmd,
             capture_output=True,
             text=True,
-            timeout=1.5,
+            timeout=timeout,
             check=False,
+            **extra,
+            **_quiet_console_kwargs(),
         ).stdout
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.debug("%s failed: %s", cmd[0], exc)
+        return ""
+
+
+def _from_ip_command() -> list[InterfaceInfo]:
+    """Linux: parse ``ip -4 -o addr show``."""
+    out = _run_quiet(["ip", "-4", "-o", "addr", "show"], timeout=1.5)
+    if not out:
         return []
     result: list[InterfaceInfo] = []
     for line in out.splitlines():
@@ -159,9 +194,8 @@ def _from_ip_command() -> list[InterfaceInfo]:
 
 def _from_ifconfig() -> list[InterfaceInfo]:
     """POSIX fallback: parse ``ifconfig`` output (BSD and old Linux)."""
-    try:
-        out = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=1.5, check=False).stdout
-    except (OSError, subprocess.SubprocessError):
+    out = _run_quiet(["ifconfig"], timeout=1.5)
+    if not out:
         return []
     result: list[InterfaceInfo] = []
     current = ""
@@ -176,17 +210,8 @@ def _from_ifconfig() -> list[InterfaceInfo]:
 
 def _from_ipconfig() -> list[InterfaceInfo]:
     """Windows: parse ``ipconfig`` (locale tolerant enough for IPv4 lines)."""
-    try:
-        out = subprocess.run(
-            ["ipconfig"],
-            capture_output=True,
-            text=True,
-            timeout=3.0,
-            check=False,
-            encoding="oem",
-            errors="replace",
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
+    out = _run_quiet(["ipconfig"], timeout=3.0, encoding="oem")
+    if not out:
         return []
     result: list[InterfaceInfo] = []
     current = ""
@@ -226,7 +251,10 @@ def _enumerate() -> list[InterfaceInfo]:
     found: list[InterfaceInfo] = []
     found.extend(_from_psutil())
     if sys.platform == "win32":
-        found.extend(_from_ipconfig())
+        # psutil answers instantly and never spawns a process; ipconfig is only
+        # the fallback for frozen builds where psutil is unavailable.
+        if not found:
+            found.extend(_from_ipconfig())
     elif sys.platform.startswith("linux"):
         found.extend(_from_ip_command())
         if not found:

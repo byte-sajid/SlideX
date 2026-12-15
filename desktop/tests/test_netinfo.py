@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import types
+
+from slidex.net import netinfo
 from slidex.net.netinfo import (
     HOTSPOT_PREFIXES,
     InterfaceInfo,
@@ -69,3 +72,67 @@ def test_firewall_hints_cover_windows():
     assert "localport=8765" in hints["windows_netsh"]
     assert "localport=8766" in hints["windows_netsh"]
     assert "linux_ufw" not in hints
+
+
+def test_windows_helper_commands_cannot_open_a_console(monkeypatch):
+    """A GUI process running ipconfig must ask Windows not to show a console.
+
+    Regression: the window refreshed interfaces every 3 s, so a black terminal
+    flashed on screen and the GUI thread stalled while ipconfig ran.
+    """
+    captured: dict[str, object] = {}
+
+    def fake_run(cmd, **kwargs):  # noqa: ANN001, ANN003 - mirror subprocess.run
+        captured["cmd"] = cmd
+        captured["kwargs"] = kwargs
+        return types.SimpleNamespace(stdout="IPv4 Address. . . . . . . : 192.168.1.7\n")
+
+    monkeypatch.setattr(netinfo.sys, "platform", "win32")
+    monkeypatch.setattr(netinfo.subprocess, "run", fake_run)
+    monkeypatch.setattr(netinfo.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+
+    entries = netinfo._from_ipconfig()
+
+    kwargs = captured["kwargs"]
+    assert kwargs["creationflags"] == 0x08000000
+    assert [entry.ip for entry in entries] == ["192.168.1.7"]
+
+
+def test_windows_prefers_psutil_over_ipconfig(monkeypatch):
+    """psutil never spawns a process, so ipconfig must not run alongside it."""
+    monkeypatch.setattr(netinfo.sys, "platform", "win32")
+    monkeypatch.setattr(netinfo, "_from_psutil", lambda: [InterfaceInfo("Wi-Fi", "192.168.1.20")])
+    monkeypatch.setattr(netinfo, "_from_hostname", list)
+    monkeypatch.setattr(netinfo, "_probe_route_ips", list)
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        netinfo, "_from_ipconfig", lambda: calls.append("ipconfig") or []
+    )
+
+    entries = netinfo._enumerate()
+
+    assert calls == []
+    assert [entry.ip for entry in entries] == ["192.168.1.20"]
+
+
+def test_windows_falls_back_to_ipconfig_without_psutil(monkeypatch):
+    monkeypatch.setattr(netinfo.sys, "platform", "win32")
+    monkeypatch.setattr(netinfo, "_from_psutil", list)
+    monkeypatch.setattr(netinfo, "_from_hostname", list)
+    monkeypatch.setattr(netinfo, "_probe_route_ips", list)
+    monkeypatch.setattr(
+        netinfo, "_from_ipconfig", lambda: [InterfaceInfo("Ethernet", "10.0.0.5")]
+    )
+
+    entries = netinfo._enumerate()
+
+    assert [entry.ip for entry in entries] == ["10.0.0.5"]
+
+
+def test_run_quiet_returns_empty_string_when_helper_is_missing(monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise OSError("not found")
+
+    monkeypatch.setattr(netinfo.subprocess, "run", boom)
+    assert netinfo._run_quiet(["definitely-not-a-real-binary"], timeout=0.1) == ""

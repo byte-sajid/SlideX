@@ -1,10 +1,10 @@
 ; Inno Setup 6 script for SlideX (Windows).
 ;
-; Build:  iscc build\windows\slidex.iss /DVersion=1.0.0
+; Build:  iscc build\windows\slidex.iss /DVersion=1.0.1
 ; Expects: dist\SlideX.exe  (produced by build\build_exe.ps1)
 
 #ifndef Version
-  #define Version "1.0.0"
+  #define Version "1.0.1"
 #endif
 
 #define AppName "SlideX"
