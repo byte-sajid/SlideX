@@ -32,8 +32,11 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 $exe = "dist\SlideX.exe"
 if (-not (Test-Path $exe)) { throw "missing $exe" }
 Write-Host "Smoke test..." -ForegroundColor Cyan
-& $exe --headless-selftest | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "packaged self-test failed" }
+# GUI-subsystem exe: call operator does not wait, so use Start-Process -Wait.
+$pyOut = Join-Path $env:TEMP "slidex-selftest.json"
+$p = Start-Process -FilePath (Resolve-Path $exe) -ArgumentList "--headless-selftest" `
+     -Wait -PassThru -RedirectStandardOutput $pyOut
+if ($p.ExitCode -ne 0) { throw "packaged self-test failed (exit $($p.ExitCode))" }
 Write-Host "  $exe OK" -ForegroundColor Green
 
 $iscc = @(

@@ -83,8 +83,14 @@ jobs:
 
       - name: Smoke-test packaged exe
         run: |
-          .\dist\SlideX.exe --headless-selftest
-          if ($LASTEXITCODE -ne 0) { throw "packaged self-test failed" }
+          # GUI-subsystem exe: PowerShell's & does not wait, so $LASTEXITCODE
+          # would be stale. Start-Process -Wait gives the real exit code.
+          $out = Join-Path $env:TEMP "slidex-selftest.json"
+          $err = Join-Path $env:TEMP "slidex-selftest.err"
+          $p = Start-Process -FilePath ".\dist\SlideX.exe" -ArgumentList "--headless-selftest" `
+               -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content $out | Select-Object -Last 6
+          if ($p.ExitCode -ne 0) { throw "packaged self-test failed (exit $($p.ExitCode))" }
 
       - name: Build installer
         run: |
