@@ -7,7 +7,7 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
-$version = (python -c "import re,pathlib;print(re.search(r'__version__ = \"([^\"]+)\"', pathlib.Path('desktop/slidex/__init__.py').read_text()).group(1))").Trim()
+$version = (Select-String -Path "desktop\slidex\__init__.py" -Pattern '__version__ = "([^"]+)"').Matches[0].Groups[1].Value
 Write-Host "SlideX $version" -ForegroundColor Cyan
 
 if (-not (Test-Path ".venv-build\Scripts\python.exe")) {

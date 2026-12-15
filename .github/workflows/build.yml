@@ -95,7 +95,7 @@ jobs:
       - name: Build installer
         run: |
           choco install innosetup --no-progress -y
-          $version = (python -c "import re,pathlib;print(re.search(r'__version__ = \"([^\"]+)\"', pathlib.Path('desktop/slidex/__init__.py').read_text()).group(1))")
+          $version = (Select-String -Path "desktop\slidex\__init__.py" -Pattern '__version__ = "([^"]+)"').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "build\windows\slidex.iss" "/DVersion=$version"
 
       - uses: actions/upload-artifact@v4
