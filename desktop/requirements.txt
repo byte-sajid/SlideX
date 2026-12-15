@@ -1,0 +1,9 @@
+# Desktop runtime dependencies (Python 3.11+)
+# GUI, QR rendering, and OS input injection.
+PyQt6>=6.6,<7
+qrcode>=8.0,<9
+Pillow>=10,<13
+
+# Optional at runtime: required for keyboard injection on Windows and Linux/X11.
+# On Linux/Wayland the app falls back to ydotool/wtype (see README).
+pynput>=1.7.6,<2

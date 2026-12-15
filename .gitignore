@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+*.spec.bak
+
+# Desktop local state
+desktop/.venv/
+desktop/build/
+desktop/dist/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+*.jks
+*.keystore
+keystore.properties
+android/app/release/
+.cxx/
+captures/
+
+# Build staging & artifacts (rebuilt by scripts)
+build/stage/
+build/.venv-build/
+dist/
+*.deb
+*.apk
+*.dmg
+*.exe
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Local scratch
+*.log
+tmp/
