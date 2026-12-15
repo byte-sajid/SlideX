@@ -4,6 +4,50 @@ Append-only log. Newest session at the top. Read this + `TASKS.md` at the start 
 
 ---
 
+## Session 003 — 2026-12-15 — Phase 3 complete (Android app)
+
+### Built
+- `android/`: Gradle 8.7 / AGP 8.5.2 / Kotlin 1.9.24 project, package `com.slidebeam.app`, minSdk 26 / targetSdk 34, Compose (BOM 2024.10.01), CameraX 1.3.4, ML Kit bundled barcode 17.3.0, org.json frames, `java.net` sockets + coroutines.
+- `net/`: `Protocol.kt` (URI/token/IPv4 rules, `Action`, server-message parser, 20-byte motion codec), `PairedHost.kt` (+ `PairedHostStore`, `AppSettings`), `TcpClient.kt` (LF-framed read loop, heartbeat 2 s, 6 s pong watchdog, hello timeout), `UdpMotionSender.kt`, `ConnectionManager.kt` (singleton, `RemoteUiState`, backoff 0.5/1/2/4/5 s, laser hold/recenter/restore, notices), `NetworkMonitor.kt`.
+- `sensor/`: `Smoothing.kt` (pure: deadzone, EMA, `gyroToScreen`, integration, dt clamp), `GyroStreamer.kt` (uncalibrated preferred, bias-subtracted, 16 ms flush).
+- `scan/`: `QrAnalyzer.kt` (ML Kit, KEEP_ONLY_LATEST, debounce), `QrScannerScreen.kt` (CameraX preview, scrim + translucent instruction card, torch, permission states).
+- `ui/`: `theme/Theme.kt` (pure black + red, Material3 typography), `PairingScreen.kt` (recents, manual form with inline validation), `RemoteScreen.kt` (status, Prev/Next/Start/Black/Exit with confirm, hold-to-aim pad, banners), `SettingsSheet.kt` (sensitivity, deadzone, invert, haptics, session info, reconnect/disconnect/forget).
+- `RemoteService.kt` foreground service (`connectedDevice`) with ongoing notification (Prev / Next / Disconnect), `MainActivity.kt` (permissions, pair↔remote nav, volume keys, haptics), `util/Haptics.kt`, `ic_stat_slidebeam.xml`.
+- Tests: `ProtocolTest` (14), `SmoothingTest` (6), `PairedHostTest` (4) = 24 JVM cases; `QrDecodeTest` instrumented (bundled ML Kit decodes a real QR asset).
+
+### Verification (emulator `slidebeam34`, android-34 x86_64, headless)
+| Check | Result |
+|---|---|
+| `./gradlew :app:testDebugUnitTest` | 24 passed |
+| `:app:connectedDebugAndroidTest` | 1 passed — QR decoded in 151 ms, URI parsed |
+| `:app:assembleDebug` / `:app:assembleRelease` | both succeed (release debug-signed until Phase 5 keystore) |
+| `apksigner verify` + `aapt dump badging` | v1/v2 signatures valid; minSdk 26, targetSdk 34; camera/gyro optional features; all 8 permissions present |
+| Live TCP session vs desktop (10.0.2.2) | `authenticated as session …`, RTT 1–2 ms |
+| Commands | Next/Prev from buttons **and** volume keys → `pynput sent right/left` on the PC; F5, B, Esc all injected |
+| Laser | hold pad → UDP motion applied on desktop (`Motion: 2 applied · 3 received · laser ON`), red dot visible on screen; release → dot hidden |
+| Background | Home + notification shade: 3 actions, Prev/Next tapped → keys injected while activity stopped |
+| Resilience | `kill -9` desktop → banner "Desktop not reachable — is SlideBeam running?" + disabled controls; desktop restart → auto-reconnect in ~1 s |
+| QR asset | 396×396 PNG generated from the pairing URI decodes exactly (also covered by cv2 on the desktop QR) |
+
+### Bugs found and fixed this session
+1. **`buildList` + `let(::add)` inference** in `PairedHostStore.hosts()` produced `Nothing` element type; rewritten with explicit `List<PairedHost>` and `continue` loops.
+2. **Composable lambda in a `val`** (`val banner: (@Composable () -> Unit)? = when …`) is not callable from a composable scope → `@Composable invocations can only happen …`. Rewritten as a plain `when` that emits banners directly.
+3. **Emulator tap coordinates** are device px (1080×2400) while screenshots render at 900×2000; drives were landing in the wrong fields. Recipe: `uiautomator dump` bounds are device px → tap those centers.
+4. **Scanner legibility**: white text over a bright camera feed was unreadable; added a vertical scrim plus a translucent rounded card behind the instructions and a pill behind "Torch on".
+5. **Stored "desktop name" was the phone model** (QR path passed `Build.MODEL`); removed — paired hosts now show "Desktop" + address, and the phone model still reaches the PC in the `hello` frame.
+6. **Stale countdown** in the disconnect banner ("retry in 4s" froze); banner now shows the reason + "Retry now" only.
+
+### Decisions confirmed by measurements
+- `connectedDebugAndroidTest` uninstalls the app afterwards → it clears pairing state; re-pair before continuing manual checks, or run it last.
+- Gradle **requires** `JAVA_HOME=/home/sajid/.jdks/jdk-17.0.21.1+2`; the system JDK 21 JRE lacks `jlink` and breaks `compileDebugJavaWithJavac`. Not committed to `gradle.properties` (machine-specific).
+- Emulator camera is a synthetic test pattern → real QR capture still needs a physical phone; decode path is covered by the instrumented ML Kit test.
+- Bundled ML Kit ships `libbarhopper_v3.so` for `arm64-v8a` and `x86_64` → works without Play Services and on the emulator.
+
+### Next step to resume
+**Phase 4**: `desktop/tools/fake_remote.py` soak/latency script, measured 60 Hz packet loss + overlay CPU, default tuning (gain 900, deadzone 0.035, α 0.35, lerp 0.45), axis-sign matrix, hotspot path, failure recovery, long-run soak; then Phase 5 packaging (spec, deb, iss, keystore, release APK script, GH Actions, README).
+
+---
+
 ## Session 002 — 2026-12-15 — Phase 2 complete (desktop app)
 
 ### Built

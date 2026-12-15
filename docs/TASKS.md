@@ -62,42 +62,47 @@ Rule: only one phase is `[/]` at a time. Every completed item gets a line in `ME
 - [x] `pytest -q` green; `ruff check` (or `python -m compileall`) clean
 - [x] Manual: run app, scan QR from phone camera app → URI correct; run fake client script → keys land in a text editor
 
-## Phase 3 — Android app (Kotlin / Compose) `[/]`
+## Phase 3 — Android app (Kotlin / Compose) `[x]`
+
+> **Phase 3 complete (2026-12-15).** 24 JVM unit tests + 1 instrumented ML Kit decode test (emulator, android-34). Verified live against the desktop on a real TCP/UDP session: auth, Next/Prev from buttons *and* volume keys, F5 / B / Esc injection, press-and-hold laser (gyro UDP frames, dot follows, release hides), ongoing notification with working Prev/Next actions while backgrounded, kill desktop → Disconnected → auto-reconnect on restart. Camera/QR capture itself still needs a physical phone (emulator has no real lens); decode + URI parsing are covered by the instrumented test.
 
 ### 3.1 Gradle project
-- [ ] `settings.gradle.kts`, root `build.gradle.kts` (AGP 8.5.x, Kotlin 1.9.24), `gradle.properties`, `local.properties` (gitignored, SDK path), wrapper 8.7 (`gradle-wrapper.jar` + properties)
-- [ ] `app/build.gradle.kts` — compileSdk 34, minSdk 26, targetSdk 34, Compose BOM, CameraX, ML Kit bundled barcode, signing from `keystore.properties` with debug fallback, `buildConfig` flags
-- [ ] `AndroidManifest.xml` — `INTERNET`, `CAMERA`, `VIBRATE`, `ACCESS_NETWORK_STATE`, `usesCleartextTraffic=true` (LAN TCP), camera feature optional, single activity, screenOrientation portrait, `android:keepScreenOn` handled in code
-- [ ] Theme: pure black `#000000`, high-contrast red accent, large touch targets (≥ 96 dp), no dynamic color
-- [ ] App icon (adaptive, generated mipmaps)
+- [x] `settings.gradle.kts`, root `build.gradle.kts` (AGP 8.5.x, Kotlin 1.9.24), `gradle.properties`, `local.properties` (gitignored, SDK path), wrapper 8.7 (`gradle-wrapper.jar` + properties)
+- [x] `app/build.gradle.kts` — compileSdk 34, minSdk 26, targetSdk 34, Compose BOM, CameraX, ML Kit bundled barcode, signing from `keystore.properties` with debug fallback, `buildConfig` flags
+- [x] `AndroidManifest.xml` — `INTERNET`, `CAMERA`, `VIBRATE`, `ACCESS_NETWORK_STATE`, `usesCleartextTraffic=true` (LAN TCP), camera feature optional, single activity, screenOrientation portrait, `android:keepScreenOn` handled in code
+- [x] Theme: pure black `#000000`, high-contrast red accent, large touch targets (≥ 96 dp), no dynamic color
+- [x] App icon (adaptive, generated mipmaps)
 
 ### 3.2 Protocol + transport
-- [ ] `net/Protocol.kt` — constants, URI parser (same rules as §1), action enum, JSON encode/decode helpers (org.json), 20-byte UDP packet builder
-- [ ] `net/PairedHost.kt` — data class + `SharedPreferences` persistence (host, ports, token, lastConnected)
-- [ ] `net/TcpClient.kt` — connect w/ timeout, NDJSON read loop on IO dispatcher, `StateFlow<ConnState>`, `sendCmd`, heartbeat coroutine, 6 s pong watchdog, backoff reconnect, `bad_token` → RePair, clean close; `Shutdown` + `bye`
-- [ ] `net/UdpMotionSender.kt` — DatagramSocket, send(seq, dx, dy, flags), counter + error stats
-- [ ] `net/ConnectionManager.kt` — singleton wiring TCP+UDP+gyro, exposes `ConnectionState`, `laserActive`, `packetsSent`, `RTT`, command API, lifecycle-aware start/stop
-- [ ] `net/NetworkMonitor.kt` — `ConnectivityManager` callback → immediate reconnect on LAN restore
+- [x] `net/Protocol.kt` — constants, URI parser (same rules as §1), action enum, JSON encode/decode helpers (org.json), 20-byte UDP packet builder
+- [x] `net/PairedHost.kt` — data class + `SharedPreferences` persistence (host, ports, token, lastConnected); corrupt entries are dropped, settings clamped
+- [x] `net/TcpClient.kt` — connect w/ timeout, LF-framed read loop on IO dispatcher, `ConnState` callbacks, `sendCmd`, heartbeat coroutine, 6 s pong watchdog, `bad_token` → RePair, clean close; `Shutdown` + `bye` (backoff lives in `ConnectionManager`)
+- [x] `net/UdpMotionSender.kt` — DatagramSocket, send(seq, dx, dy, flags), counter + error stats
+- [x] `net/ConnectionManager.kt` — singleton wiring TCP+UDP+gyro, exposes `RemoteUiState` (connection, laser, backend, settings, notice), command API, lifecycle-aware start/stop
+- [x] `net/NetworkMonitor.kt` — `ConnectivityManager` callback → immediate reconnect on LAN restore
 
 ### 3.3 Gyroscope
-- [ ] `sensor/GyroStreamer.kt` — sensor registration (`TYPE_GYROSCOPE`, fallback uncalibrated), timestamp-based dt, deadzone → EMA → integrate → 16 ms flush, sensitivity/invert params, start/stop, no-op if sensor missing
-- [ ] `sensor/Smoothing.kt` — pure functions (unit-testable): `applyDeadzone`, `ema`, `integrate`
-- [ ] Unit tests: deadzone boundary, EMA converges, integration math, invert flags, dt spike clamp (dt > 100 ms ignored)
+- [x] `sensor/GyroStreamer.kt` — sensor registration (uncalibrated preferred, calibrated fallback, bias-subtracted), timestamp-based dt, deadzone → EMA → integrate → 16 ms flush, sensitivity/invert params, start/stop, no-op if sensor missing
+- [x] `sensor/Smoothing.kt` — pure functions (unit-testable): `applyDeadzone`, `ema`, `gyroToScreen`, `integrate`, `dtSeconds`
+- [x] Unit tests: deadzone boundary, EMA converges, integration math, invert flags, dt spike clamp (dt > 100 ms ignored)
 
 ### 3.4 UI
-- [ ] `MainActivity.kt` — permission flow (camera), navigation (pair → remote), keep-screen-on while connected, volume-key interception via `onKeyDown`/`dispatchKeyEvent` (consume only when remote visible), vibration haptics
-- [ ] `scan/QrAnalyzer.kt` — ML Kit `BarcodeScanning` ImageAnalysis analyzer, backpressure strategy KEEP_ONLY_LATEST, parse via `Protocol.parseUri`
-- [ ] `scan/QrScannerScreen.kt` — CameraX preview + overlay frame + torch toggle + "Enter manually" + permission-denied state
-- [ ] `ui/PairingScreen.kt` — recent hosts list, manual form (IP / tcp / udp / token) with validation + inline errors, "Find on network" (optional discovery listener)
-- [ ] `ui/RemoteScreen.kt` — status pill (Connected/Connecting/Disconnected + latency), big Prev/Next, Start/Exit/Black row (with confirm for Exit), LASER pad (press-and-hold, `pointerInput` awaitPointerEvent), settings sheet, reconnect banner
-- [ ] `ui/SettingsSheet.kt` — sensitivity slider (0.25–3.0), deadzone slider, invert X/Y, haptics toggle, disconnect, forget host
-- [ ] Vibration: 10 ms on command, 20 ms on laser press/release (respect settings)
-- [ ] Error surfaces: token rejected, injection unavailable (desktop has no backend), network lost, UDP blocked hint
+- [x] `MainActivity.kt` — permission flow (camera + notifications), navigation (pair → remote), keep-screen-on while connected, volume-key interception via `onKeyDown` (consume only when remote visible), vibration haptics
+- [x] `scan/QrAnalyzer.kt` — ML Kit `BarcodeScanning` ImageAnalysis analyzer, backpressure strategy KEEP_ONLY_LATEST, parse via `Protocol.parseUri`
+- [x] `scan/QrScannerScreen.kt` — CameraX preview + overlay frame + scrimmed instructions + torch toggle + permission states ("enter manually" lives in the pairing screen, one tap away)
+- [x] `ui/PairingScreen.kt` — recent hosts list, manual form (IP / tcp / udp / token) with validation + inline errors
+- [ ] "Find on network" discovery listener — optional, not implemented (QR scan + manual entry cover pairing)
+- [x] `ui/RemoteScreen.kt` — status pill (Connected/Connecting/Disconnected + latency), big Prev/Next, Start/Exit/Black row (with confirm for Exit), LASER pad (press-and-hold, `pointerInput` awaitPointerEvent), reconnect banner
+- [x] `ui/SettingsSheet.kt` — sensitivity slider (0.25–3.0), deadzone slider, invert X/Y, haptics toggle, reconnect, disconnect, forget host
+- [x] Vibration: 10 ms on command, 20 ms on laser press/release (respect settings)
+- [x] Error surfaces: token rejected, injection unavailable (desktop has no backend), network lost, no-gyro notice
+- [x] `RemoteService.kt` — foreground service (`connectedDevice`) with ongoing notification, Prev / Next / Disconnect actions, updates on state change
 
 ### 3.5 Android verification
-- [ ] `./gradlew assembleDebug` succeeds from clean (`--offline` after first warm-up if possible)
-- [ ] `apksigner verify` on release build; `aapt dump badging` shows expected permissions/SDK levels
-- [ ] Install on device/emulator (`adb install`), manual checklist: scan QR, press Next (text editor on PC receives Right), hold LASER (dot moves), release (dot hides), volume keys move slides, kill desktop → Disconnected → restart → auto-reconnect
+- [x] `./gradlew assembleDebug` succeeds from clean (`--offline` after first warm-up if possible)
+- [x] `apksigner verify` on release build; `aapt dump badging` shows expected permissions/SDK levels — release is debug-signed until `make_keystore.sh` runs in Phase 5 (re-verified then)
+- [x] Install on device/emulator (`adb install`), manual checklist: pair (manual entry + QR decode test), press Next (PC log shows injected Right), hold LASER (dot moves with gyro), release (dot hides), volume keys move slides, kill desktop → Disconnected → restart → auto-reconnect, notification actions work in background
+
 
 ## Phase 4 — Integration, tuning, resilience
 
