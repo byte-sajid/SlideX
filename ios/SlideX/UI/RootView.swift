@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -19,8 +20,4 @@ struct RootView: View {
             session.appDidEnterBackground()
         }
     }
-}
-
-#Preview {
-    RootView().environmentObject(RemoteSession())
 }

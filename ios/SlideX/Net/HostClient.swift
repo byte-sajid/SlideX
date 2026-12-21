@@ -1,12 +1,13 @@
+import Combine
 import Foundation
 import Network
 import UIKit
 
 /// Token-authenticated TCP control channel (PROTOCOL §2).
 ///
-/// Owns one connection at a time, reconnects with exponential backoff, sends a
-/// heartbeat at the interval the desktop asked for and publishes every state
-/// change on the main queue so SwiftUI can render it directly.
+/// Owns one connection at a time, reconnects with the backoff from PROTOCOL §2.4,
+/// sends a heartbeat at the interval the desktop asked for and publishes every
+/// state change on the main queue so SwiftUI can render it directly.
 final class HostClient: ObservableObject {
     enum State: Equatable {
         case idle
@@ -26,17 +27,28 @@ final class HostClient: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var laserActive: Bool = false
 
+    /// Called on the network queue for every published state; use it to
+    /// suspend/resume motion instead of polling `state`.
+    var onStateChange: ((State) -> Void)?
+
     private let queue = DispatchQueue(label: "com.slidex.tcp")
     private var connection: NWConnection?
     private var buffer = Data()
     private var target: PairingURI?
     private var heartbeat: DispatchSourceTimer?
     private var retryTask: DispatchWorkItem?
-    private var retryDelay: TimeInterval = 1
+    private var helloWatchdog: DispatchWorkItem?
+    private var retryAttempt = 0
     private var wantsConnection = false
-    private var reconnectAllowed = true
     private var authenticated = false
+    private var lastPongAt: Date?
     private var pingStartedAt: [Int64: Date] = [:]
+
+    /// PROTOCOL §2.4: 0.5, 1, 2, 4, 5 s, then 5 s forever.
+    private static let backoff: [TimeInterval] = [0.5, 1, 2, 4, 5]
+    private static let pongTimeout: TimeInterval = 6
+    private static let helloTimeout: TimeInterval = 5
+    private static let shutdownWait: TimeInterval = 5
 
     // MARK: - Lifecycle
 
@@ -45,8 +57,7 @@ final class HostClient: ObservableObject {
             self.stopLocked(sendBye: false)
             self.target = uri
             self.wantsConnection = true
-            self.reconnectAllowed = true
-            self.retryDelay = 1
+            self.retryAttempt = 0
             self.openLocked()
         }
     }
@@ -73,10 +84,7 @@ final class HostClient: ObservableObject {
     }
 
     private func stopLocked(sendBye: Bool) {
-        retryTask?.cancel()
-        retryTask = nil
-        heartbeat?.cancel()
-        heartbeat = nil
+        cancelTimers()
         if sendBye, authenticated, let connection {
             sendRaw(Wire.byeFrame(), connection)
         }
@@ -84,10 +92,20 @@ final class HostClient: ObservableObject {
         connection = nil
         buffer.removeAll()
         authenticated = false
+        lastPongAt = nil
         pingStartedAt.removeAll()
         publishWelcome(nil)
         publishLatency(0)
         publishLaser(false)
+    }
+
+    private func cancelTimers() {
+        retryTask?.cancel()
+        retryTask = nil
+        helloWatchdog?.cancel()
+        helloWatchdog = nil
+        heartbeat?.cancel()
+        heartbeat = nil
     }
 
     // MARK: - Connection state
@@ -95,9 +113,9 @@ final class HostClient: ObservableObject {
     private func handle(_ newState: NWConnection.State, _ connection: NWConnection) {
         switch newState {
         case .ready:
-            retryDelay = 1
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.2"
             sendRaw(Wire.helloFrame(token: target?.token ?? "", device: UIDevice.current.name, appVersion: version), connection)
+            startHelloWatchdog(connection)
             receive(connection)
         case .waiting(let error):
             // A `waiting` state is usually the Local Network permission prompt
@@ -114,6 +132,19 @@ final class HostClient: ObservableObject {
         default:
             break
         }
+    }
+
+    private func startHelloWatchdog(_ connection: NWConnection) {
+        helloWatchdog?.cancel()
+        let item = DispatchWorkItem { [weak self, weak connection] in
+            guard let self, let connection, connection === self.connection, !self.authenticated else { return }
+            let message = "Desktop did not answer the handshake"
+            self.publishError(message)
+            self.publishState(.failed(message))
+            self.scheduleReconnect()
+        }
+        helloWatchdog = item
+        queue.asyncAfter(deadline: .now() + Self.helloTimeout, execute: item)
     }
 
     private func receive(_ connection: NWConnection) {
@@ -139,16 +170,20 @@ final class HostClient: ObservableObject {
         }
     }
 
-    private func scheduleReconnect() {
-        heartbeat?.cancel()
-        heartbeat = nil
+    /// Closes the current socket and comes back after the protocol backoff.
+    /// `minimum` is used for the 5 s wait after a desktop `shutdown`.
+    private func scheduleReconnect(minimum: TimeInterval = 0) {
+        cancelTimers()
         connection?.cancel()
         connection = nil
         buffer.removeAll()
         authenticated = false
-        guard wantsConnection, reconnectAllowed else { return }
-        let delay = retryDelay
-        retryDelay = min(retryDelay * 2, 15)
+        lastPongAt = nil
+        guard wantsConnection else { return }
+
+        let step = Self.backoff[min(retryAttempt, Self.backoff.count - 1)]
+        retryAttempt += 1
+        let delay = max(step, minimum)
         let task = DispatchWorkItem { [weak self] in
             guard let self, self.wantsConnection else { return }
             self.openLocked()
@@ -181,17 +216,23 @@ final class HostClient: ObservableObject {
         switch message {
         case .welcome(let info):
             authenticated = true
+            retryAttempt = 0
+            helloWatchdog?.cancel()
+            helloWatchdog = nil
+            lastPongAt = Date()
             publishWelcome(info)
             publishState(.connected)
             startHeartbeat(info.heartbeatMs, connection)
         case .authError(let code, let message, _):
-            reconnectAllowed = false
+            // Any auth failure needs a fresh pairing, matching the Android app.
+            wantsConnection = false
+            reconnectBlocked()
             publishError("\(message) (\(code))")
             publishState(.failed(message))
-            authFailed()
         case .ack(_, let ok, let error):
             if !ok, let error { publishError(error) }
         case .pong(let sentAt, _):
+            lastPongAt = Date()
             guard let started = pingStartedAt.removeValue(forKey: sentAt) else { return }
             publishLatency(max(1, Int(Date().timeIntervalSince(started) * 1000)))
         case .laserState(let info):
@@ -199,7 +240,8 @@ final class HostClient: ObservableObject {
         case .shutdown:
             publishError("Desktop shut down")
             publishState(.failed("Desktop shut down"))
-            scheduleReconnect()
+            retryAttempt = 0
+            scheduleReconnect(minimum: Self.shutdownWait)
         case .serverError(let code, let message):
             publishError("\(message) (\(code))")
         case .unknown:
@@ -207,12 +249,13 @@ final class HostClient: ObservableObject {
         }
     }
 
-    private func authFailed() {
-        wantsConnection = false
+    private func reconnectBlocked() {
+        cancelTimers()
         connection?.cancel()
         connection = nil
         buffer.removeAll()
         authenticated = false
+        lastPongAt = nil
     }
 
     private func startHeartbeat(_ intervalMs: Int, _ connection: NWConnection) {
@@ -222,7 +265,18 @@ final class HostClient: ObservableObject {
         timer.schedule(deadline: .now() + .seconds(1), repeating: interval)
         timer.setEventHandler { [weak self, weak connection] in
             guard let self, let connection, connection === self.connection else { return }
+            // PROTOCOL §2.4: no pong for 6 s means the socket is dead.
+            if let lastPong = self.lastPongAt, Date().timeIntervalSince(lastPong) > Self.pongTimeout {
+                let message = "Heartbeat lost — reconnecting…"
+                self.publishError(message)
+                self.publishState(.failed(message))
+                self.scheduleReconnect()
+                return
+            }
             let now = Int64(Date().timeIntervalSince1970 * 1000)
+            if self.pingStartedAt.count > 16 {
+                self.pingStartedAt.removeAll()
+            }
             self.pingStartedAt[now] = Date()
             self.sendRaw(Wire.pingFrame(epochMillis: now), connection)
         }
@@ -253,6 +307,7 @@ final class HostClient: ObservableObject {
 
     private func publishState(_ newState: State) {
         DispatchQueue.main.async { self.state = newState }
+        onStateChange?(newState)
     }
 
     private func publishWelcome(_ info: WelcomeInfo?) {

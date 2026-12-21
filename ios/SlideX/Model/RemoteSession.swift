@@ -2,6 +2,10 @@ import SwiftUI
 import UIKit
 
 /// Glue between the paired host, the TCP client, CoreMotion and the UDP sender.
+///
+/// Mirrors the Android `ConnectionManager`: the laser toggle survives a dropped
+/// link, motion is suspended while disconnected and re-armed exactly once per
+/// reconnection (PROTOCOL §3.3), never on every heartbeat.
 @MainActor
 final class RemoteSession: ObservableObject {
     @Published private(set) var host: PairingURI?
@@ -18,6 +22,11 @@ final class RemoteSession: ObservableObject {
         host = Store.loadHost()
         settings = Store.loadSettings()
         motionAvailable = engine.available
+        client.onStateChange = { [weak self] state in
+            Task { @MainActor in
+                self?.hostStateChanged(state)
+            }
+        }
     }
 
     // MARK: - Pairing
@@ -57,19 +66,47 @@ final class RemoteSession: ObservableObject {
         client.send(active ? .laserOn : .laserOff)
         haptic(style: active ? .medium : .light)
         if active {
-            guard sender.open(host: host.host, port: host.udpPort, token: host.token) else { return }
-            engine.start(settings: settings) { [weak self] dx, dy in
-                self?.sender.send(dx: dx, dy: dy)
-            }
+            startStreaming(host)
         } else {
-            engine.stop()
-            sender.close()
+            stopStreaming()
         }
     }
 
     func recenter() {
         sender.send(dx: 0, dy: 0, center: true)
         haptic(style: .medium)
+    }
+
+    // MARK: - Motion
+
+    private func startStreaming(_ host: PairingURI) {
+        guard sender.open(host: host.host, port: host.udpPort, token: host.token) else { return }
+        // PROTOCOL §3.3: cmd laser_on first, then one CENTER packet (seq 0),
+        // then the ~60 Hz stream.
+        sender.send(dx: 0, dy: 0, center: true)
+        engine.start(settings: settings) { [weak self] dx, dy in
+            self?.sender.send(dx: dx, dy: dy)
+        }
+    }
+
+    private func stopStreaming() {
+        engine.stop()
+        sender.close()
+    }
+
+    private func hostStateChanged(_ state: HostClient.State) {
+        switch state {
+        case .connected:
+            // Re-arm a held laser on the reconnect edge only.
+            guard laserOn, let host else { return }
+            client.send(.laserOn)
+            startStreaming(host)
+        case .failed, .idle:
+            // Connecting/backoff: stop pushing datagrams into a dead session.
+            stopStreaming()
+        case .connecting:
+            break
+        }
     }
 
     // MARK: - Settings
@@ -91,7 +128,6 @@ final class RemoteSession: ObservableObject {
     /// instead of pretending to keep streaming.
     func appDidEnterBackground() {
         setLaser(false)
-        engine.stop()
-        sender.close()
+        stopStreaming()
     }
 }

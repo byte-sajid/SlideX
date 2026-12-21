@@ -169,7 +169,13 @@ jobs:
           xcodebuild -project SlideX.xcodeproj -scheme SlideX \
             -configuration Debug -sdk iphonesimulator -derivedDataPath build \
             -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build | tail -40
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+
+      - name: Compiler diagnostics
+        if: failure()
+        working-directory: ios
+        run: |
+          grep -aE "(error|warning):" build.log | head -80 || true
 
       - name: Unit tests
         working-directory: ios
@@ -178,7 +184,13 @@ jobs:
           UDID="$(python3 scripts/pick_simulator.py)"
           echo "Simulator: $UDID"
           xcodebuild test -project SlideX.xcodeproj -scheme SlideX \
-            -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO | tail -40
+            -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log
+
+      - name: Test diagnostics
+        if: failure()
+        working-directory: ios
+        run: |
+          grep -aE "(error|warning|failed):" test.log | head -80 || true
 
       - name: Package the simulator app
         working-directory: ios

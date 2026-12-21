@@ -17,7 +17,7 @@ struct PairingURI: Equatable, Codable {
     var addressLabel: String { "\(host):\(tcpPort)" }
 }
 
-enum Action: String {
+enum Action: String, Equatable {
     case next
     case prev
     case start
@@ -113,6 +113,9 @@ enum Wire {
         let rest = String(text.dropFirst(scheme.count))
         guard !rest.isEmpty, !rest.contains(where: \.isWhitespace) else {
             throw InvalidPairingURI(reason: "Malformed pairing code")
+        }
+        if rest.hasSuffix("/") || rest.contains("?") || rest.contains("#") {
+            throw InvalidPairingURI(reason: "Unexpected URI suffix")
         }
         let parts = rest.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 4 else {
