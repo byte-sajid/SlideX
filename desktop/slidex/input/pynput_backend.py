@@ -15,6 +15,27 @@ log = logging.getLogger(__name__)
 _INTER_KEY_DELAY_S = 0.012
 
 
+def _detail_for_platform() -> str:
+    if sys.platform == "win32":
+        return "pynput (Win32 SendInput)"
+    if sys.platform == "darwin":
+        return "pynput (Quartz CGEvent)"
+    return "pynput (XTEST)"
+
+
+def session_display_error() -> str | None:
+    """Why mouse/keyboard injection cannot work here, or ``None``.
+
+    Only Linux needs an X display: Windows uses SendInput and macOS uses
+    Quartz CGEventPost, both of which work with ``DISPLAY`` unset.
+    """
+    if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+        return "no DISPLAY (headless or Wayland without XWayland)"
+    if session_is_wayland() and not os.environ.get("DISPLAY"):
+        return "Wayland session without XWayland"
+    return None
+
+
 class PynputBackend(InputBackend):
     name = "pynput"
 
@@ -27,11 +48,9 @@ class PynputBackend(InputBackend):
         self._init_controller()
 
     def _init_controller(self) -> None:
-        if sys.platform != "win32" and not os.environ.get("DISPLAY"):
-            self.error = "no DISPLAY (headless or Wayland without XWayland)"
-            return
-        if session_is_wayland() and not os.environ.get("DISPLAY"):
-            self.error = "Wayland session without XWayland"
+        problem = session_display_error()
+        if problem:
+            self.error = problem
             return
         try:
             from pynput.keyboard import Controller, Key
@@ -47,7 +66,7 @@ class PynputBackend(InputBackend):
                 "escape": Key.esc,
                 "b": "b",
             }
-            self.detail = "pynput (XTEST)" if sys.platform != "win32" else "pynput (Win32 SendInput)"
+            self.detail = _detail_for_platform()
         except Exception as exc:  # pragma: no cover - platform dependent
             self.error = f"controller init failed: {exc}"
             self._controller = None

@@ -1,21 +1,33 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec shared by the Windows and Linux builds.
+"""PyInstaller spec shared by the Windows, Linux and macOS builds.
 
 Usage (from the repo root):
     pyinstaller --clean --noconfirm build/slidex.spec
 
-The same spec works on both platforms: ``icon`` is only applied where Windows
-and macOS understand it, and assets are always bundled under ``slidex/assets``
-so ``ui/icons.py`` finds them inside ``_MEIPASS``.
+The same spec works on all three platforms: ``icon`` picks the format each
+platform understands (``.ico`` / ``.icns`` / ``.png``) and macOS additionally
+wraps the binary in a ``SlideX.app`` bundle. Assets are always bundled under
+``slidex/assets`` so ``ui/icons.py`` finds them inside ``_MEIPASS``.
 """
 
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH).resolve().parent
 DESKTOP = ROOT / "desktop"
 ENTRY = DESKTOP / "package_entry.py"
-ICON = DESKTOP / "slidex" / "assets" / "slidex.ico" if sys.platform == "win32" else DESKTOP / "slidex" / "assets" / "slidex.png"
+ASSETS = DESKTOP / "slidex" / "assets"
+VERSION = re.search(
+    r'__version__ = "([^"]+)"', (DESKTOP / "slidex" / "__init__.py").read_text(encoding="utf-8")
+).group(1)
+
+if sys.platform == "win32":
+    ICON = ASSETS / "slidex.ico"
+elif sys.platform == "darwin":
+    ICON = ASSETS / "slidex.icns"
+else:
+    ICON = ASSETS / "slidex.png"
 
 # pynput picks its platform backend by importing a private module at runtime,
 # which PyInstaller's static analysis cannot see.
@@ -32,6 +44,8 @@ HIDDEN = [
 ]
 if sys.platform == "win32":
     HIDDEN += ["pynput.keyboard._win32", "pynput.mouse._win32", "pynput._util.win32"]
+elif sys.platform == "darwin":
+    HIDDEN += ["pynput.keyboard._darwin", "pynput.mouse._darwin", "pynput._util.darwin"]
 elif sys.platform.startswith("linux"):
     HIDDEN += ["pynput.keyboard._xorg", "pynput.mouse._xorg", "pynput._util.xorg"]
 
@@ -115,3 +129,27 @@ exe = EXE(
     entitlements_file=None,
     icon=str(ICON),
 )
+
+if sys.platform == "darwin":
+    # Onefile binary wrapped in a real .app so Gatekeeper, the Dock and the
+    # local-network permission prompt treat SlideX as a normal application.
+    app = BUNDLE(
+        exe,
+        name="SlideX.app",
+        icon=str(ICON),
+        bundle_identifier="com.slidex.app",
+        info_plist={
+            "CFBundleName": "SlideX",
+            "CFBundleDisplayName": "SlideX",
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": VERSION,
+            "NSHighResolutionCapable": True,
+            "NSLocalNetworkUsageDescription": (
+                "SlideX listens on your local network so your phone can send "
+                "slide commands and laser positions."
+            ),
+            "LSMinimumSystemVersion": "11.0",
+            "LSApplicationCategoryType": "public.app-category.productivity",
+            "NSHumanReadableCopyright": "MIT licensed — github.com/byte-sajid/SlideX",
+        },
+    )

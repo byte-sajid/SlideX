@@ -4,6 +4,7 @@
 Outputs:
   desktop/slidex/assets/slidex.png    256x256  (runtime window icon)
   desktop/slidex/assets/slidex.ico    16..256  (Windows exe / Inno Setup)
+  desktop/slidex/assets/slidex.icns   128..1024 (macOS .app bundle)
   assets/slidex.png                   512x512  (README / store listing)
   android/app/src/main/res/mipmap-*/ic_launcher.png  (legacy launchers)
 
@@ -12,7 +13,9 @@ Run: python3 build/make_icon.py
 
 from __future__ import annotations
 
+import io
 import math
+import struct
 import sys
 from pathlib import Path
 
@@ -111,6 +114,25 @@ def build_icon(size: int = CANVAS) -> Image.Image:
     return tile
 
 
+# PNG payloads are valid inside .icns containers since macOS 10.7, so the
+# bundle icon can be produced on any platform without shelling out to iconutil.
+ICNS_ENTRIES = (("ic07", 128), ("ic08", 256), ("ic09", 512), ("ic10", 1024))
+
+
+def _png_payload(icon: Image.Image, size: int) -> bytes:
+    buffer = io.BytesIO()
+    icon.resize((size, size), Image.Resampling.LANCZOS).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def write_icns(icon: Image.Image, path: Path) -> None:
+    body = bytearray()
+    for kind, size in ICNS_ENTRIES:
+        payload = _png_payload(icon, size)
+        body += kind.encode("ascii") + struct.pack(">I", len(payload) + 8) + payload
+    path.write_bytes(b"icns" + struct.pack(">I", len(body) + 8) + bytes(body))
+
+
 def main() -> int:
     icon = build_icon(CANVAS)
     outputs = [
@@ -128,6 +150,10 @@ def main() -> int:
         ico_path, format="ICO", sizes=[(s, s) for s in sizes]
     )
     print(f"wrote {ico_path.relative_to(ROOT)} (16-256)")
+
+    icns_path = ROOT / "desktop/slidex/assets/slidex.icns"
+    write_icns(icon, icns_path)
+    print(f"wrote {icns_path.relative_to(ROOT)} (128-1024)")
 
     # Legacy launcher mipmaps (adaptive icon covers API 26+, these are for
     # launchers/Pixel-style masks that still read the raster icon).

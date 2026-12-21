@@ -83,7 +83,8 @@ def available_backends() -> list[str]:
     found: list[str] = []
     from .external import ExternalBackend
 
-    if sys.platform == "win32" or session_is_x11():
+    # Windows and macOS always use pynput; on Linux it needs a real X display.
+    if sys.platform in {"win32", "darwin"} or session_is_x11():
         try:
             import pynput  # noqa: F401
         except Exception:
