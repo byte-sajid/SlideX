@@ -2,6 +2,26 @@
 
 Append-only log. Newest session at the top. Read this + `TASKS.md` at the start of every session; append here after every completed task block.
 
+## Session 008 — 2026-12-21 — 1.0.2: macOS support (no Mac required)
+
+**Goal:** run SlideX on macOS without owning a Mac; ship a downloadable build and keep iOS as the next step.
+
+- Found five real blockers, not cosmetic gaps:
+  1. `pynput_backend._init_controller()` rejected every non-Windows platform without `DISPLAY` → on macOS `available` was always `False`, so no key was ever injected. Now the check is Linux-only (`session_display_error()`).
+  2. `available_backends()` only listed `pynput` for win32/X11.
+  3. `config_dir()` fell into the Linux branch → `~/.config/slidex`; now `~/Library/Application Support/SlideX`.
+  4. The spec had no `BUNDLE`, no darwin pynput hidden imports and no `.icns`.
+  5. The overlay used Qt flags only; a `Qt.Tool` window cannot float over another app's fullscreen Space.
+- Overlay: `ui/macos_window.py` sets `NSWindowCollectionBehaviorCanJoinAllSpaces | FullScreenAuxiliary | Stationary | IgnoresCycle`, screen-saver level, `setIgnoresMouseEvents_`, `setHidesOnDeactivate_(False)`, re-applied in `start()` and `showEvent()` (AppKit resets panel behaviour on show). Kept a reference on the widget so the objc wrapper cannot be collected mid-repaint.
+- Permissions: `ui/permissions.py` calls `AXIsProcessTrusted()` through `ctypes.CDLL(ApplicationServices)` — deliberately no `pyobjc-framework-ApplicationServices` dependency. The pairing window shows a macOS-only banner (Open settings / Dismiss) and polls every 2 s; it disappears by itself once ticked. Keys are the only thing blocked, laser and pairing keep working.
+- Packaging: `.icns` is written by `make_icon.py` as PNG-in-ICNS (`ic07`–`ic10`), so it is reproducible on Linux and covered by a structural test. The spec branches: macOS uses `EXE(exclude_binaries=True) + COLLECT + BUNDLE` (onedir avoids re-extracting a onefile archive into `/var/folders` on every launch); other platforms keep the onefile path. `Info.plist` carries `NSLocalNetworkUsageDescription` (Sonoma/Sequoia otherwise silently block LAN sockets), min macOS 11 and factory version from `__init__`.
+- `build/build_macos.sh` refuses to run off macOS, runs the suite, signs ad-hoc (`codesign --deep -s -`), builds a DMG with an `/Applications` symlink and runs `--headless-selftest` on the bundled binary before printing the SHA-256.
+- CI: new `macos-14` job (free for public repos) lints/tests/builds, verifies the signature and `PlistBuddy` keys, smoke-runs the bundle and uploads the DMG; `release` now needs `macos`. Notarization intentionally deferred (needs the $99 account).
+- Verification so far: **118 desktop tests pass**, `ruff` clean, refactored spec exercised locally (Linux onefile build + packaged `--headless-selftest` exit 0). The macOS-specific paths are unit-tested where possible and otherwise validated by the `macos-14` CI job; nobody has yet seen the dot over a real fullscreen Keynote (needs a borrowed or cloud Mac for an hour).
+- Version 1.0.2 everywhere (desktop, Android `versionCode 3`, Inno default), README gains macOS download/install/build/backend/troubleshooting/privacy sections, PLAN gains the macOS packaging subsection, TASKS gains Phase 7 + Phase 8 (iOS) and drops "macOS build" from the backlog.
+
+---
+
 ## Session 007 — 2026-12-15 — 1.0.1: Windows laser freeze + console flash
 
 **Report:** on Windows the laser dot froze after a few seconds and a terminal window appeared and disappeared. Reproduced from the code path, fixed, shipped as 1.0.1.

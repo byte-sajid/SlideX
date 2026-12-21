@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 APP_NAME = "SlideX"
 APP_SLUG = "slidex"
 APP_URL = "https://github.com/byte-sajid/SlideX"

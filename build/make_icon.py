@@ -116,7 +116,14 @@ def build_icon(size: int = CANVAS) -> Image.Image:
 
 # PNG payloads are valid inside .icns containers since macOS 10.7, so the
 # bundle icon can be produced on any platform without shelling out to iconutil.
-ICNS_ENTRIES = (("ic07", 128), ("ic08", 256), ("ic09", 512), ("ic10", 1024))
+ICNS_ENTRIES = (
+    ("icp4", 16),
+    ("icp5", 32),
+    ("ic07", 128),
+    ("ic08", 256),
+    ("ic09", 512),
+    ("ic10", 1024),
+)
 
 
 def _png_payload(icon: Image.Image, size: int) -> bytes:

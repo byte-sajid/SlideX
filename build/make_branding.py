@@ -135,7 +135,7 @@ def build_banner() -> Image.Image:
         x += _chip(draw, x, 286, label, chip_font) + 12
 
     version_font = bold(22)
-    version = "v1.0.1"
+    version = "v1.0.2"
     v_width = draw.textlength(version, font=version_font)
     draw.rounded_rectangle((width - 56 - v_width - 28, 40, width - 56, 82), radius=21, outline=(*BORDER, 255), width=1)
     draw.text((width - 56 - v_width - 14, 48), version, font=version_font, fill=MUTED)
