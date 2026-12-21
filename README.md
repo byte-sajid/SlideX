@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/byte-sajid/SlideX/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/byte-sajid/SlideX?style=for-the-badge&color=FF3B30"></a>
-  <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-1f2937?style=for-the-badge">
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-1f2937?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-1f2937?style=for-the-badge">
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-1f2937?style=for-the-badge">
   <img alt="Android" src="https://img.shields.io/badge/Android-8.0%2B-1f2937?style=for-the-badge">
@@ -47,6 +47,7 @@ Grab everything from the **[latest release](https://github.com/byte-sajid/SlideX
 | **Linux (Debian/Ubuntu)** | `slidex_1.0.2_amd64.deb` | Installs `/usr/bin/slidex`, an application-menu entry and the icon. |
 | **Linux portable** | `SlideX` | Single executable. |
 | **Android 8.0+** | `SlideX-1.0.2.apk` | Release-signed app (`com.slidex.app`). |
+| **iOS 16+ (scaffold)** | [`ios/`](ios/README.md) + `slidex-ios-simulator` CI artifact | SwiftUI remote (pairing, keys, gyro laser). Builds and tests in CI; installing on a physical iPhone needs an Apple ID team in Xcode. Not on the App Store yet. |
 
 > The phone and the laptop must be on the same network. Venue Wi-Fi with AP isolation? Use the phone's hotspot — see [Hotspot mode](#hotspot-mode).
 
@@ -124,9 +125,10 @@ Full wire format, timers and error codes: [`docs/PROTOCOL.md`](docs/PROTOCOL.md)
 | Windows from Linux | `./build/build_exe_wine.sh`, then `ISCC build\windows\slidex.iss /DVersion=1.0.2` | best effort (Wine + Windows Python + Inno Setup 6) |
 | macOS app + DMG | `./build/build_macos.sh` (must run on macOS) | `dist/SlideX.app`, `dist/SlideX-1.0.2.dmg` |
 | Android APK | `./build/make_keystore.sh` then `./build/build_apk.sh` | `dist/SlideX-1.0.2.apk` |
+| iOS app | `cd ios && xcodegen generate` then build `SlideX` (Xcode, or the `ios` CI job) | `SlideX.app` (simulator artifact; device builds need a signing team) |
 | Everything | GitHub Actions → **build** workflow | artifacts + tagged release |
 
-Requirements: Python 3.11+ (3.12 recommended), JDK 17 for Android, Inno Setup 6.3+ for the Windows installer, macOS 11+ with Xcode command line tools for the DMG. CI runs the full matrix on every push and publishes a release for `v*` tags.
+Requirements: Python 3.11+ (3.12 recommended), JDK 17 for Android, Inno Setup 6.3+ for the Windows installer, macOS 11+ with Xcode command line tools for the DMG, Xcode 15+ and XcodeGen for iOS. CI runs the full matrix on every push and publishes a release for `v*` tags.
 
 ### Installers create
 
@@ -219,8 +221,9 @@ The desktop window shows which backend is live and offers **Re-check keyboard** 
 ```
 desktop/            Python 3.11+ / PyQt6 app + pytest suite
 android/            Kotlin / Jetpack Compose app (minSdk 26, targetSdk 34)
+ios/                SwiftUI remote scaffold (XcodeGen project + XCTest suite)
 build/              icon + branding generators, PyInstaller spec, .deb, Windows, macOS and APK scripts
-.github/workflows/  CI: Linux deb, Windows exe + installer, macOS app + DMG, Android APK, tagged releases
+.github/workflows/  CI: Linux deb, Windows exe + installer, macOS app + DMG, iOS simulator build, Android APK, tagged releases
 docs/               PLAN, PROTOCOL, TASKS, MEMORY (design + progress record)
 assets/             banner, icon, social preview, screenshots
 ```

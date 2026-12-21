@@ -2,6 +2,22 @@
 
 Append-only log. Newest session at the top. Read this + `TASKS.md` at the start of every session; append here after every completed task block.
 
+## Session 009 — 2026-12-21 — 1.0.2 macOS CI fix + iOS scaffold
+
+**Goal:** make the macOS job actually run, then ship the iOS scaffold without owning a Mac.
+
+- macOS CI had two distinct failures, both fixed:
+  1. `runs-on: macos-14` was rejected before any step ran (`configuration 'macos-14-arm64-us-default' is not supported`) — a retired runner image, not billing. `macos-latest` provisions; docs updated.
+  2. The macOS test run segfaulted in `test_overlay_shows_with_dot`: with `QT_QPA_PLATFORM=offscreen`, `QWidget.winId()` is a dummy handle, not an `NSView`, and PyObjC dereferenced it. `macos_window.apply_overlay_behaviour()` now returns early unless `QGuiApplication.platformName() == "cocoa"`, rejects a zero pointer, and checks `respondsToSelector_(b"setCollectionBehavior:")` before touching the window. New offscreen regression test.
+- iOS scaffold (`ios/`, XcodeGen): `Model/Protocol.swift` ports the frozen v1 wire format (URI/token validation, frames, welcome/auth/ack/pong parsing, 20-byte LE motion packet); `Smoothing.swift` ports the gravity-aware mapping; `HostClient` uses `NWConnection` with a 5 s hello watchdog, 6 s pong watchdog, protocol backoff (0.5/1/2/4/5 s), 5 s after `shutdown`, and no retry after auth errors; `MotionEngine` (CoreMotion) + `MotionSender` (BSD UDP socket on a serial queue) stream at ~60 Hz; `RemoteSession` sends the initial CENTER packet and re-arms a held laser once per reconnect; SwiftUI pairing (QR/paste/manual), remote, settings and dark theme; `Info.plist` has camera + local-network strings.
+- CI `ios` job (macos-latest): `xcodegen generate`, simulator build with `CODE_SIGNING_ALLOWED=NO`, XCTest suite (pairing URI, frames, motion codec, smoothing), zipped `SlideX.app` artifact.
+- Debugging note: the first iOS build failed with `use of 'close' refers to instance method rather than global function 'close'` (our `close()` shadowed `Darwin.close`). It took two runs because the workflow piped `xcodebuild` through `tail -40`, which discarded the compiler diagnostics. CI now tees the full build/test log and prints `error:`/`warning:` lines on failure. Fixed with an explicit `Darwin.close`.
+- Verification: run `50724348529` is green on all five jobs — Linux `.deb`, Windows exe + Inno, macOS `.app`/`.dmg`, iOS simulator build + tests, Android APK. Desktop suite remains **118 tests**, `ruff` clean.
+- Docs: `ios/README.md` (build, CI-without-a-Mac, signing ladder, iOS limitations, layout), README adds macOS to the platform badge, an iOS row to the download/building tables and `ios/` to the repository layout; PLAN gains an iOS subsection + Phase 8 exit criteria; TASKS Phase 8 marked done except physical-device install.
+- Not verified: the iOS app has never run on hardware or a simulator by a human (CI compiles and unit-tests it); the macOS laser dot over a real fullscreen Keynote still needs a borrowed Mac.
+
+---
+
 ## Session 008 — 2026-12-21 — 1.0.2: macOS support (no Mac required)
 
 **Goal:** run SlideX on macOS without owning a Mac; ship a downloadable build and keep iOS as the next step.

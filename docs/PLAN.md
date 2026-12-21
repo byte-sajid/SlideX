@@ -231,6 +231,16 @@ Threat model boundary: SlideX assumes a trusted-ish LAN and physical proximity. 
 * `app/build.gradle.kts` reads `keystore.properties` if present → signed release; otherwise falls back to `signingConfigs.getByName("debug")` so `assembleRelease` never fails for contributors.
 * `build/build_apk.sh` → `./gradlew assembleRelease`, copies to `dist/SlideX-Remote-<version>.apk`, verifies with `apksigner verify --print-certs`.
 
+### iOS scaffold
+* `ios/project.yml` (XcodeGen) generates the `SlideX` app + `SlideXTests` scheme; sources live under `ios/SlideX/{Model,Net,UI}` and the app id is `com.slidex.app`.
+* `Model/Protocol.swift` is a line-by-line port of `protocol.py`/`Protocol.kt`: pairing URI validation, hello/cmd/ping/bye frames, welcome/auth/ack/pong/state parsing and the 20-byte little-endian motion packet. `Model/Smoothing.swift` ports the gravity-aware axis mapping.
+* `Net/HostClient.swift` owns one `NWConnection` at a time, implements the §2.4 timers (hello watchdog 5 s, pong watchdog 6 s, backoff 0.5/1/2/4/5 s, 5 s after `shutdown`, no retry after auth errors) and publishes state for SwiftUI.
+* `Net/MotionEngine.swift` (CoreMotion) and `Net/MotionSender.swift` (BSD UDP socket on a serial queue) stream the laser at ~60 Hz; the held laser is suspended while disconnected and re-armed once per reconnect.
+* `UI/` provides pairing (QR + manual + paste), the remote (Next/Prev/Start/Black/Exit + laser pad + recenter), settings (sensitivity/deadzone/invert/haptics) and the local-network permission guidance.
+* `Info.plist` carries `NSCameraUsageDescription` and `NSLocalNetworkUsageDescription`. The platform limitation is explicit: iOS suspends background apps, so the remote works while visible (unlike the Android foreground service).
+* CI: `ios` job on `macos-latest` runs `xcodegen`, a simulator build with `CODE_SIGNING_ALLOWED=NO`, the XCTest suite and uploads `SlideX.app` zipped as `slidex-ios-simulator`.
+* No Apple account is needed to compile or unit-test. Installing on a physical device needs a signing team (free Apple ID = 7-day provisioning; TestFlight/App Store needs the $99 program). Documented in `ios/README.md`.
+
 ---
 
 ## 7. Milestones & exit criteria
@@ -244,5 +254,6 @@ Threat model boundary: SlideX assumes a trusted-ish LAN and physical proximity. 
 | **5** | Packaging | `.deb` builds and installs on this machine; `.exe` builds in CI (artifact uploaded); signed release `.apk` installs and runs; README complete with setup, Wayland notes, troubleshooting |
 | **6** | 1.0.1 hotfix | Windows console flash + overlay freeze fixed and covered by tests; release assets rebuilt |
 | **7** | macOS 1.0.2 | `.app`/`.dmg` builds in CI, ad-hoc signature verifies, bundled self-test passes, overlay joins fullscreen Spaces, Accessibility banner appears when untrusted |
+| **8** | iOS scaffold (1.0.2 tree) | XcodeGen project builds for the simulator in CI, XCTest suite green, QR/manual pairing and protocol port match the frozen v1 wire format; physical-device install documented (needs a signing team) |
 
-Non-goals for v1: cloud relay, multi-remote simultaneous lasers (architecture allows N clients but laser is single-dot), iOS app, presentation-app-specific APIs (we use plain keystrokes), encrypted transport (LAN + token only, documented).
+Non-goals for v1: cloud relay, multi-remote simultaneous lasers (architecture allows N clients but laser is single-dot), iOS App Store distribution (the scaffold builds and tests in CI; device installs need Apple signing), presentation-app-specific APIs (we use plain keystrokes), encrypted transport (LAN + token only, documented).
