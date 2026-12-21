@@ -162,6 +162,7 @@ Rule: only one phase is `[/]` at a time. Every completed item gets a line in `ME
 - [x] CI `macos` job on `macos-latest`: ruff + pytest + source self-test, builds, verifies signature and plist keys, uploads the DMG; `release` now needs `[linux, windows, macos, android]`
 - [x] Tests: `test_platform.py` (config dir per platform, backend detail, DISPLAY gating, darwin backend listing, ICNS structure) and `test_macos.py` (permission probe true/false/unavailable, overlay no-op off macOS) — desktop suite 118 tests, ruff clean
 - [x] Version 1.0.2 everywhere (desktop, Android `versionCode 3`, Inno default, README artifact names, PROTOCOL examples); README gains macOS download/install/build/backend/troubleshooting/privacy sections
+- [x] Release `v1.0.2` published (tag run `50725423309`): 7 assets including `SlideX-1.0.2.dmg`; `.deb` selftest 13/13 and APK certificate/version re-verified from the downloads
 
 ---
 
