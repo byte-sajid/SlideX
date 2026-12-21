@@ -1,0 +1,61 @@
+name: SlideX
+
+options:
+  minimumXcodeGenVersion: "2.38"
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  SlideX:
+    type: application
+    platform: iOS
+    sources:
+      - path: SlideX
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.slidex.app
+        PRODUCT_NAME: SlideX
+        MARKETING_VERSION: "1.0.2"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: SlideX/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+
+  SlideXTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SlideXTests
+    dependencies:
+      - target: SlideX
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.slidex.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  SlideX:
+    build:
+      targets:
+        SlideX: all
+        SlideXTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - SlideXTests

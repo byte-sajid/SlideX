@@ -53,3 +53,17 @@ def test_overlay_behaviour_is_a_noop_off_macos(monkeypatch, qapp):
     widget = QWidget()
     assert macos_window.apply_overlay_behaviour(widget) is False
     widget.deleteLater()
+
+
+def test_overlay_behaviour_skips_non_cocoa_platforms(monkeypatch, qapp):
+    """--headless-selftest and the test suite run offscreen; winId is not an NSView."""
+    from PyQt6.QtWidgets import QWidget
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    widget = QWidget()
+    widget.show()
+    qapp.processEvents()
+    # Must return without dereferencing the dummy offscreen handle (segfault).
+    assert macos_window.apply_overlay_behaviour(widget) is False
+    widget.hide()
+    widget.deleteLater()

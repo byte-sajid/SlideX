@@ -149,6 +149,51 @@ jobs:
           path: dist/SlideX-*.dmg
           if-no-files-found: error
 
+  ios:
+    name: iOS (simulator build)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodebuild -project SlideX.xcodeproj -scheme SlideX \
+            -configuration Debug -sdk iphonesimulator -derivedDataPath build \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -40
+
+      - name: Unit tests
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          UDID="$(python3 scripts/pick_simulator.py)"
+          echo "Simulator: $UDID"
+          xcodebuild test -project SlideX.xcodeproj -scheme SlideX \
+            -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO | tail -40
+
+      - name: Package the simulator app
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Debug-iphonesimulator/SlideX.app"
+          test -d "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" SlideX-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slidex-ios-simulator
+          path: ios/SlideX-simulator.zip
+          if-no-files-found: error
+
   android:
     name: Android (APK)
     runs-on: ubuntu-latest

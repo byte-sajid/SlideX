@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import sys
 
+from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import QWidget
 
 log = logging.getLogger(__name__)
@@ -22,10 +23,18 @@ OVERLAY_LEVEL_NAME = "NSScreenSaverWindowLevel"
 
 
 def _ns_window(widget: QWidget):
-    """Return the ``NSWindow`` backing a Qt widget, or ``None``."""
+    """Return the ``NSWindow`` backing a Qt widget, or ``None``.
+
+    ``winId()`` is only an ``NSView`` pointer under the native Cocoa platform.
+    Under ``offscreen``/``minimal`` it is a dummy handle, and handing that to
+    PyObjC dereferences garbage — so callers must check the platform first.
+    """
     import objc
 
-    view = objc.objc_object(c_void_p=int(widget.winId()))
+    pointer = int(widget.winId())
+    if pointer == 0:
+        return None
+    view = objc.objc_object(c_void_p=pointer)
     if view is None:
         return None
     return view.window()
@@ -35,9 +44,12 @@ def apply_overlay_behaviour(widget: QWidget) -> bool:
     """Make ``widget`` visible over every Space and fullscreen app.
 
     Returns ``True`` when the native window was configured, ``False`` when the
-    platform is not macOS or PyObjC is missing.
+    platform is not macOS, the session is not Cocoa-backed, or PyObjC is missing.
     """
     if sys.platform != "darwin":
+        return False
+    if QGuiApplication.platformName() != "cocoa":
+        # offscreen (tests, --headless-selftest) and minimal have no NSWindow.
         return False
 
     try:
@@ -55,6 +67,9 @@ def apply_overlay_behaviour(widget: QWidget) -> bool:
     try:
         window = _ns_window(widget)
         if window is None:
+            return False
+        if not window.respondsToSelector_(b"setCollectionBehavior:"):
+            log.debug("backing object is not an NSWindow; skipping overlay tweaks")
             return False
         behaviour = (
             NSWindowCollectionBehaviorCanJoinAllSpaces
