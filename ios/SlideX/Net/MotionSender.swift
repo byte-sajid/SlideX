@@ -83,7 +83,7 @@ final class MotionSender {
 
     private func closeLocked() {
         if socketFD >= 0 {
-            close(socketFD)
+            Darwin.close(socketFD)
             socketFD = -1
         }
         destination = sockaddr_in()
