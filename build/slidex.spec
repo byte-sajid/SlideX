@@ -108,12 +108,7 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
+COMMON = dict(
     name="SlideX",
     debug=False,
     bootloader_ignore_signals=False,
@@ -131,10 +126,13 @@ exe = EXE(
 )
 
 if sys.platform == "darwin":
-    # Onefile binary wrapped in a real .app so Gatekeeper, the Dock and the
-    # local-network permission prompt treat SlideX as a normal application.
+    # macOS ships onedir inside the bundle: a onefile binary there would
+    # re-extract itself to /var/folders on every launch, which users feel as a
+    # multi-second delay before the window appears.
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, **COMMON)
+    coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="SlideX")
     app = BUNDLE(
-        exe,
+        coll,
         name="SlideX.app",
         icon=str(ICON),
         bundle_identifier="com.slidex.app",
@@ -153,3 +151,5 @@ if sys.platform == "darwin":
             "NSHumanReadableCopyright": "MIT licensed — github.com/byte-sajid/SlideX",
         },
     )
+else:
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], **COMMON)

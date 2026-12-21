@@ -106,6 +106,49 @@ jobs:
             dist/SlideX-*-setup.exe
           if-no-files-found: error
 
+  macos:
+    name: macOS (.app + .dmg)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: desktop/requirements*.txt
+
+      - name: Lint, test, self-test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r desktop/requirements.txt -r desktop/requirements-dev.txt "pyinstaller>=6.10,<7"
+          (cd desktop && python -m ruff check slidex tests)
+          (cd desktop && python -m pytest -q)
+          (cd desktop && python -m slidex --headless-selftest)
+
+      - name: Build .app and .dmg
+        run: ./build/build_macos.sh
+
+      - name: Verify the bundle
+        run: |
+          set -euo pipefail
+          APP="dist/SlideX.app"
+          test -d "$APP"
+          codesign --verify --deep --strict "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSLocalNetworkUsageDescription" "$APP/Contents/Info.plist"
+          # The real check: the bundled interpreter, Qt and pynput all resolve.
+          QT_QPA_PLATFORM=offscreen "$APP/Contents/MacOS/SlideX" --headless-selftest | tail -3
+          hdiutil imageinfo dist/SlideX-*.dmg >/dev/null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slidex-macos
+          path: dist/SlideX-*.dmg
+          if-no-files-found: error
+
   android:
     name: Android (APK)
     runs-on: ubuntu-latest
@@ -165,7 +208,7 @@ jobs:
   release:
     name: Publish release assets
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, android]
+    needs: [linux, windows, macos, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
