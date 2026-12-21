@@ -43,6 +43,7 @@ class LaserOverlay(QWidget):
         super().__init__(parent)
         self._laser = laser
         self._settings = settings
+        self._selected_screen = "all"
         self._last_rect: QRectF | None = None
         self._paint_visible = False
         self._pos: tuple[float, float] = (0.0, 0.0)
@@ -84,7 +85,7 @@ class LaserOverlay(QWidget):
 
     # -- geometry -------------------------------------------------------------
     def sync_geometry(self) -> None:
-        bounds = virtual_screen_bounds()
+        bounds = self._screen_bounds()
         self.setGeometry(bounds.x, bounds.y, bounds.width, bounds.height)
         self._laser.set_bounds(bounds)
         self.update()
@@ -93,11 +94,24 @@ class LaserOverlay(QWidget):
 
     @property
     def window_bounds(self) -> Bounds:
-        return virtual_screen_bounds()
+        return self._screen_bounds()
 
     def set_settings(self, settings: LaserSettings) -> None:
         self._settings = settings
         self.update()
+
+    def set_selected_screen(self, name: str) -> None:
+        self._selected_screen = name or "all"
+        self.sync_geometry()
+
+    def _screen_bounds(self) -> Bounds:
+        screens = QGuiApplication.screens()
+        if self._selected_screen != "all":
+            for screen in screens:
+                if screen.name() == self._selected_screen:
+                    geometry = screen.geometry()
+                    return Bounds(geometry.x(), geometry.y(), geometry.width(), geometry.height())
+        return virtual_screen_bounds()
 
     # -- lifecycle ------------------------------------------------------------
     def start(self) -> None:

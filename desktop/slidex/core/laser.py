@@ -66,6 +66,7 @@ class LaserState:
         auto_hide_ms: int = 1000,
         invert_x: bool = False,
         invert_y: bool = False,
+        screen: str = "all",
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._clock = clock
@@ -85,6 +86,7 @@ class LaserState:
         self._auto_hide_s = max(0.05, auto_hide_ms / 1000.0)
         self._invert_x = invert_x
         self._invert_y = invert_y
+        self._screen = screen
         self._packets = 0
         self._ignored = 0
         self._last_error: str | None = None
@@ -112,6 +114,7 @@ class LaserState:
         auto_hide_ms: int | None = None,
         invert_x: bool | None = None,
         invert_y: bool | None = None,
+        screen: str | None = None,
     ) -> None:
         with self._lock:
             if gain_px_per_rad is not None:
@@ -124,6 +127,13 @@ class LaserState:
                 self._invert_x = bool(invert_x)
             if invert_y is not None:
                 self._invert_y = bool(invert_y)
+            if screen is not None:
+                self._screen = screen
+
+    @property
+    def selected_screen(self) -> str:
+        with self._lock:
+            return self._screen
 
     @property
     def bounds(self) -> Bounds:

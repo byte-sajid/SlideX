@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
@@ -38,6 +39,15 @@ from .session import AuthLimiter, ClientRegistry, TokenStore
 log = logging.getLogger(__name__)
 
 
+def virtual_bounds_from_screens(screens) -> Bounds:
+    if not screens:
+        return Bounds(0, 0, 1920, 1080)
+    geometry = screens[0].geometry()
+    for screen in screens[1:]:
+        geometry = geometry.united(screen.geometry())
+    return Bounds(geometry.x(), geometry.y(), geometry.width(), geometry.height())
+
+
 class Controller(QObject):
     """Owns every runtime service and exposes a small API to the UI."""
 
@@ -45,6 +55,7 @@ class Controller(QObject):
     clients_changed = pyqtSignal()
     laser_changed = pyqtSignal(bool)  # visible
     state_changed = pyqtSignal()
+    laser_settings_changed = pyqtSignal(object)
 
     def __init__(
         self,
@@ -70,6 +81,7 @@ class Controller(QObject):
             auto_hide_ms=config.auto_hide_laser_ms,
             invert_x=config.invert_x,
             invert_y=config.invert_y,
+            screen=config.laser_screen,
         )
         self.tcp = TcpServer(
             host=config.bind_address,
@@ -88,8 +100,12 @@ class Controller(QObject):
             laser=self.laser,
         )
         self.discovery: DiscoveryBeacon | None = None
+        self._discovery_enabled_runtime = False
         self._started = False
         self._black_active = False
+        self._timer_started_at: float | None = None
+        self._timer_elapsed_before_pause = 0.0
+        self._timer_running = False
 
         self.tcp.command_received.connect(self._on_command)
         self.tcp.client_connected.connect(self._on_client_connected)
@@ -116,6 +132,7 @@ class Controller(QObject):
                 ip_provider=lambda: best_ip(self.config.preferred_ip),
             )
             self.discovery.start()
+            self._discovery_enabled_runtime = True
         self._started = True
         self.activity.emit(
             f"Listening on TCP {self.config.tcp_port} / UDP {self.config.udp_port} "
@@ -151,6 +168,7 @@ class Controller(QObject):
             if self.discovery is not None:
                 self.discovery.stop()
                 self.discovery = None
+            self._discovery_enabled_runtime = False
             self.tcp.stop()
             self.udp.stop()
             self.backend.close()
@@ -159,7 +177,6 @@ class Controller(QObject):
 
     # -- protocol payloads ----------------------------------------------------
     def _welcome_payload(self, session: str) -> dict[str, object]:
-        bounds = self.laser.bounds
         return {
             "v": PROTOCOL_VERSION,
             "type": "welcome",
@@ -168,10 +185,10 @@ class Controller(QObject):
             "version": __version__,
             "os": "windows" if sys.platform == "win32" else "linux",
             "screen": {
-                "x": bounds.x,
-                "y": bounds.y,
-                "width": bounds.width,
-                "height": bounds.height,
+                "x": self.laser.bounds.x,
+                "y": self.laser.bounds.y,
+                "width": self.laser.bounds.width,
+                "height": self.laser.bounds.height,
             },
             "features": ["laser", "udp", "volume", "recenter"],
             "heartbeat_ms": 2000,
@@ -205,7 +222,7 @@ class Controller(QObject):
         who = device.display_name if device else (ip or "local")
 
         if action in KEYBOARD_ACTIONS:
-            key = KEYBOARD_ACTIONS[action]
+            key = self.config.remote_actions.get(action, KEYBOARD_ACTIONS[action]) if action != "stop" else "escape"
             if not self.backend.available:
                 log.warning("cannot inject %s: %s", key, self.backend.describe())
                 self.activity.emit(f"{who}: {describe_action(action)} failed — {self.backend.describe()}", "error")
@@ -261,7 +278,7 @@ class Controller(QObject):
         return self.backend
 
     def set_laser_bounds(self, bounds: Bounds) -> None:
-        self.laser.set_bounds(bounds)
+        self.laser.set_bounds(self._selected_screen_bounds() if self.config.laser_screen != "all" else bounds)
         self.state_changed.emit()
 
     def apply_config(self) -> None:
@@ -271,14 +288,80 @@ class Controller(QObject):
             auto_hide_ms=self.config.auto_hide_laser_ms,
             invert_x=self.config.invert_x,
             invert_y=self.config.invert_y,
+            screen=self.config.laser_screen,
         )
+        self.laser.set_bounds(self._selected_screen_bounds())
+        self.laser_settings_changed.emit(self.config.laser)
+        self._apply_custom_actions()
         self.state_changed.emit()
+
+    def _selected_screen_bounds(self) -> Bounds:
+        from PyQt6.QtGui import QGuiApplication
+
+        screens = QGuiApplication.screens()
+        if self.config.laser_screen != "all":
+            for screen in screens:
+                if screen.name() == self.config.laser_screen:
+                    geometry = screen.geometry()
+                    return Bounds(geometry.x(), geometry.y(), geometry.width(), geometry.height())
+        bounds = virtual_bounds_from_screens(screens)
+        return bounds
+
+    def update_laser_settings(self, settings) -> None:
+        self.config.laser = settings
+        self.laser_settings_changed.emit(settings)
+
+    def restart_discovery(self) -> None:
+        if self.discovery is not None:
+            self.discovery.stop()
+            self.discovery = None
+        if self.config.discovery_enabled and self._started:
+            self.discovery = DiscoveryBeacon(
+                port=self.config.discovery_port,
+                tcp_port=self.config.tcp_port,
+                udp_port=self.config.udp_port,
+                name=display_hostname(),
+                ip_provider=lambda: best_ip(self.config.preferred_ip),
+            )
+            self.discovery.start()
+            self._discovery_enabled_runtime = True
+        else:
+            self._discovery_enabled_runtime = False
+        self.activity.emit(
+            "Network discovery enabled (token is never broadcast)." if self.discovery else "Network discovery disabled.",
+            "info",
+        )
+
+    def timer_elapsed(self) -> float:
+        if self._timer_running and self._timer_started_at is not None:
+            return self._timer_elapsed_before_pause + (time.monotonic() - self._timer_started_at)
+        return self._timer_elapsed_before_pause
+
+    def set_remote_action(self, action: str, key: str) -> None:
+        from ..config import PRESENTATION_KEYS
+
+        if action not in {"next", "prev", "start", "exit", "black"} or key not in PRESENTATION_KEYS:
+            raise ValueError("unsupported presentation action or key")
+        self.config.remote_actions[action] = key
+        self.config.save()
+        self.push_remote_settings()
+
+    def _apply_custom_actions(self) -> None:
+        """Publish the host's presentation-only key map to connected remotes."""
+        frame = {"type": "settings", "actions": self.config.remote_actions}
+        self.tcp.broadcast(frame)
+
+    def push_remote_settings(self) -> None:
+        self._apply_custom_actions()
 
     # -- UI signals -----------------------------------------------------------
     def _on_client_connected(self, ip: str, device: str) -> None:
         self.activity.emit(f"{device} connected from {ip}", "ok")
         self.clients_changed.emit()
         self.broadcast_state()
+        # Connection callbacks are emitted after welcome; send the extension
+        # frame only to clients that support it (legacy peers can ignore it).
+        self._apply_custom_actions()
 
     def _on_client_disconnected(self, ip: str) -> None:
         # A dropped phone must never leave a stray dot on the projector.

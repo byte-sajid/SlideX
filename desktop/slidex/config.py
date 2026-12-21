@@ -28,6 +28,8 @@ DEFAULT_SMOOTHING = 0.45
 DEFAULT_AUTO_HIDE_MS = 1000
 DEFAULT_HEARTBEAT_MS = 2000
 DEFAULT_MAX_DELTA_RAD = 0.35
+DEFAULT_TIMER_SECONDS = 600
+PRESENTATION_KEYS = ("right", "left", "up", "down", "pageup", "pagedown", "space", "home", "end", "enter", "b", "f5", "escape")
 
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -149,6 +151,12 @@ class Config:
     laser: LaserSettings = field(default_factory=LaserSettings)
     smoothing: float = DEFAULT_SMOOTHING
     auto_hide_laser_ms: int = DEFAULT_AUTO_HIDE_MS
+    laser_screen: str = "all"
+    timer_seconds: int = DEFAULT_TIMER_SECONDS
+    timer_mode: str = "countdown"
+    remote_actions: dict[str, str] = field(default_factory=lambda: {
+        "next": "right", "prev": "left", "start": "f5", "exit": "escape", "black": "b",
+    })
     wayland_backend: str = "auto"
     log_level: str = "INFO"
 
@@ -193,6 +201,18 @@ class Config:
         cfg.auto_hide_laser_ms = _as_int(
             "auto_hide_laser_ms", raw.get("auto_hide_laser_ms"), cfg.auto_hide_laser_ms, 100, 60000
         )
+        screen = raw.get("laser_screen", cfg.laser_screen)
+        cfg.laser_screen = screen if isinstance(screen, str) and screen.strip() else "all"
+        cfg.timer_seconds = _as_int("timer_seconds", raw.get("timer_seconds", cfg.timer_seconds), cfg.timer_seconds, 60, 86400)
+        mode = raw.get("timer_mode", cfg.timer_mode)
+        cfg.timer_mode = mode if mode in {"elapsed", "countdown"} else "countdown"
+        actions = raw.get("remote_actions", {})
+        if isinstance(actions, dict):
+            cfg.remote_actions = dict(cfg.remote_actions)
+            for action in ("next", "prev", "start", "exit", "black"):
+                key = actions.get(action)
+                if key in PRESENTATION_KEYS:
+                    cfg.remote_actions[action] = key
         backend = raw.get("wayland_backend", cfg.wayland_backend)
         cfg.wayland_backend = backend if backend in {"auto", "ydotool", "wtype", "pynput"} else cfg.wayland_backend
         level = str(raw.get("log_level", cfg.log_level)).upper()

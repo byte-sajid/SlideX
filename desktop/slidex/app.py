@@ -71,6 +71,7 @@ class SlideXApp:
         self.overlay = LaserOverlay(self.controller.laser, self.config.laser)
         self.overlay.start()
         self.window = MainWindow(self.controller, self.config)
+        self.window.set_overlay(self.overlay)
 
         self.qapp.screenAdded.connect(lambda _screen: self._relayout_screens())
         self.qapp.screenRemoved.connect(lambda _screen: self._relayout_screens())

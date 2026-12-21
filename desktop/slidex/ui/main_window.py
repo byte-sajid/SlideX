@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import (
     QBoxLayout,
+    QCheckBox,
+    QColorDialog,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -21,12 +25,13 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from .. import __version__
-from ..config import Config
+from ..config import PRESENTATION_KEYS, Config
 from ..core.controller import Controller
 from ..net.netinfo import snapshot
 from ..net.protocol import build_pairing_uri
@@ -70,6 +75,7 @@ class MainWindow(QMainWindow):
     #: from the worker thread and delivered to ``_apply_interfaces`` by Qt's
     #: queued connection, so the GUI thread never waits on ipconfig/psutil.
     interfaces_ready = pyqtSignal(object)
+    update_result = pyqtSignal(object)
 
     def __init__(self, controller: Controller, config: Config, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -81,6 +87,8 @@ class MainWindow(QMainWindow):
         self._tray_available = False
         self._scan_busy = False
         self._permission_dismissed = False
+        self._screen_names: list[str] = []
+        self.overlay = None
 
         self.setWindowTitle("Presentation Remote")
         self.setWindowIcon(app_icon())
@@ -90,6 +98,7 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._connect_signals()
+        self.update_result.connect(self._show_update_result)
         self.interfaces_ready.connect(self._apply_interfaces)
         # First scan is synchronous so the QR code is correct before the window
         # is shown; it happens once, before the event loop, so nothing can stall.
@@ -390,6 +399,101 @@ class MainWindow(QMainWindow):
         tips.setObjectName("hint")
         help_layout.addWidget(tips)
         layout.addWidget(help_card)
+
+        presenter_card = QFrame()
+        presenter_card.setObjectName("card")
+        presenter = QVBoxLayout(presenter_card)
+        presenter.setContentsMargins(18, 16, 18, 16)
+        presenter.setSpacing(8)
+        title = QLabel("PRESENTER CONTROLS")
+        title.setObjectName("sectionTitle")
+        presenter.addWidget(title)
+
+        self.screen_combo = QComboBox()
+        self.refresh_screen_choices()
+        screen_row = QHBoxLayout()
+        screen_row.addWidget(QLabel("Laser screen"))
+        screen_row.addWidget(self.screen_combo, 1)
+        presenter.addLayout(screen_row)
+
+        self.gain_spin = QDoubleSpinBox()
+        self.gain_spin.setRange(100, 5000)
+        self.gain_spin.setSingleStep(100)
+        self.gain_spin.setSuffix(" px/rad")
+        self.gain_spin.setValue(self.config.gain_px_per_rad)
+        self.smoothing_spin = QDoubleSpinBox()
+        self.smoothing_spin.setRange(0.05, 1.0)
+        self.smoothing_spin.setSingleStep(0.05)
+        self.smoothing_spin.setValue(self.config.smoothing)
+        self.auto_hide_spin = QSpinBox()
+        self.auto_hide_spin.setRange(100, 60000)
+        self.auto_hide_spin.setSingleStep(100)
+        self.auto_hide_spin.setSuffix(" ms")
+        self.auto_hide_spin.setValue(self.config.auto_hide_laser_ms)
+        self.invert_x_check = QCheckBox("Invert X")
+        self.invert_x_check.setChecked(self.config.invert_x)
+        self.invert_y_check = QCheckBox("Invert Y")
+        self.invert_y_check.setChecked(self.config.invert_y)
+        tuning = QHBoxLayout()
+        tuning.addWidget(QLabel("Gain"))
+        tuning.addWidget(self.gain_spin)
+        tuning.addWidget(QLabel("Smoothing"))
+        tuning.addWidget(self.smoothing_spin)
+        tuning.addWidget(QLabel("Auto-hide"))
+        tuning.addWidget(self.auto_hide_spin)
+        presenter.addLayout(tuning)
+        invert_row = QHBoxLayout()
+        invert_row.addWidget(self.invert_x_check)
+        invert_row.addWidget(self.invert_y_check)
+        self.color_btn = QPushButton(f"Dot colour: {self.config.laser.color}")
+        invert_row.addWidget(self.color_btn)
+        presenter.addLayout(invert_row)
+
+        timer_row = QHBoxLayout()
+        self.timer_duration = QSpinBox()
+        self.timer_duration.setRange(60, 86400)
+        self.timer_duration.setSingleStep(60)
+        self.timer_duration.setSuffix(" s")
+        self.timer_duration.setValue(self.config.timer_seconds)
+        self.timer_mode_combo = QComboBox()
+        self.timer_mode_combo.addItem("Countdown", "countdown")
+        self.timer_mode_combo.addItem("Elapsed", "elapsed")
+        self.timer_mode_combo.setCurrentIndex(0 if self.config.timer_mode == "countdown" else 1)
+        timer_row.addWidget(QLabel("Timer"))
+        timer_row.addWidget(self.timer_duration)
+        timer_row.addWidget(self.timer_mode_combo)
+        presenter.addLayout(timer_row)
+
+        self.key_combos: dict[str, QComboBox] = {}
+        key_row = QHBoxLayout()
+        for action in ("next", "prev", "start", "exit", "black"):
+            combo = QComboBox()
+            combo.addItems(PRESENTATION_KEYS)
+            combo.setCurrentText(self.config.remote_actions.get(action, "right"))
+            combo.setToolTip(f"Key sent for remote action: {action}")
+            self.key_combos[action] = combo
+            key_row.addWidget(QLabel(action.title()))
+            key_row.addWidget(combo)
+        presenter.addLayout(key_row)
+
+        self.discovery_check = QCheckBox("Enable token-free network discovery")
+        self.discovery_check.setChecked(self.config.discovery_enabled)
+        presenter.addWidget(self.discovery_check)
+        self.timer_label = QLabel("Timer · 10:00")
+        self.timer_label.setObjectName("hint")
+        presenter.addWidget(self.timer_label)
+        timer_buttons = QHBoxLayout()
+        self.timer_start_btn = QPushButton("Start / Resume")
+        self.timer_pause_btn = QPushButton("Pause")
+        self.timer_reset_btn = QPushButton("Reset")
+        timer_buttons.addWidget(self.timer_start_btn)
+        timer_buttons.addWidget(self.timer_pause_btn)
+        timer_buttons.addWidget(self.timer_reset_btn)
+        presenter.addLayout(timer_buttons)
+        self.settings_status = QLabel("Changes save automatically")
+        self.settings_status.setObjectName("hint")
+        presenter.addWidget(self.settings_status)
+        layout.addWidget(presenter_card)
         return column
 
     def _build_footer(self) -> QWidget:
@@ -407,6 +511,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.local_ips_label)
         layout.addStretch(1)
         layout.addWidget(self.docs_btn)
+        self.update_btn = QPushButton("Check for updates")
+        self.update_btn.setFlat(True)
+        layout.addWidget(self.update_btn)
         return footer
 
     # -- signals --------------------------------------------------------------
@@ -415,6 +522,8 @@ class MainWindow(QMainWindow):
         self.controller.clients_changed.connect(self._refresh_state)
         self.controller.state_changed.connect(self._refresh_state)
         self.controller.laser_changed.connect(lambda visible: self._refresh_state())
+        self.controller.laser_settings_changed.connect(self._apply_laser_settings)
+        self.controller.clients_changed.connect(self._send_settings_to_new_clients)
 
         self.net_combo.currentIndexChanged.connect(self._on_network_changed)
         self.copy_btn.clicked.connect(self._copy_uri)
@@ -425,6 +534,149 @@ class MainWindow(QMainWindow):
         self.recheck_btn.clicked.connect(self._recheck_backend)
         self.laser_test_btn.clicked.connect(self._test_laser)
         self.docs_btn.clicked.connect(self._open_readme)
+        self.update_btn.clicked.connect(self._check_updates)
+        self.screen_combo.currentIndexChanged.connect(self._save_presenter_settings)
+        self.gain_spin.valueChanged.connect(self._save_presenter_settings)
+        self.smoothing_spin.valueChanged.connect(self._save_presenter_settings)
+        self.auto_hide_spin.valueChanged.connect(self._save_presenter_settings)
+        self.invert_x_check.toggled.connect(self._save_presenter_settings)
+        self.invert_y_check.toggled.connect(self._save_presenter_settings)
+        self.color_btn.clicked.connect(self._choose_laser_color)
+        self.timer_duration.valueChanged.connect(self._save_presenter_settings)
+        self.timer_mode_combo.currentIndexChanged.connect(self._save_presenter_settings)
+        self.discovery_check.toggled.connect(self._save_presenter_settings)
+        self.timer_start_btn.clicked.connect(lambda: self._timer_action("timer_start"))
+        self.timer_pause_btn.clicked.connect(lambda: self._timer_action("timer_pause"))
+        self.timer_reset_btn.clicked.connect(lambda: self._timer_action("timer_reset"))
+        for combo in self.key_combos.values():
+            combo.currentTextChanged.connect(self._save_presenter_settings)
+
+    def _send_settings_to_new_clients(self) -> None:
+        self.controller.push_remote_settings()
+
+    def _timer_action(self, action: str) -> None:
+        if action == "timer_start" and not self.controller._timer_running:
+            self.controller._timer_started_at = time.monotonic()
+            self.controller._timer_running = True
+        elif action == "timer_pause" and self.controller._timer_running:
+            self.controller._timer_elapsed_before_pause = self.controller.timer_elapsed()
+            self.controller._timer_started_at = None
+            self.controller._timer_running = False
+        elif action == "timer_reset":
+            self.controller._timer_started_at = None
+            self.controller._timer_elapsed_before_pause = 0.0
+            self.controller._timer_running = False
+        self._refresh_state()
+
+    def _apply_laser_settings(self, settings) -> None:
+        self.config.laser = settings
+        self.color_btn.setText(f"Dot colour: {settings.color}")
+        if self.overlay is not None:
+            self.overlay.set_settings(settings)
+
+    def set_overlay(self, overlay) -> None:
+        self.overlay = overlay
+        self.overlay.set_selected_screen(self.config.laser_screen)
+
+    def refresh_screen_choices(self) -> None:
+        if not hasattr(self, "screen_combo"):
+            return
+        current = self.config.laser_screen
+        self.screen_combo.blockSignals(True)
+        self.screen_combo.clear()
+        self.screen_combo.addItem("All screens", "all")
+        for screen in QGuiApplication.screens():
+            name = screen.name()
+            geometry = screen.geometry()
+            self.screen_combo.addItem(f"{name} · {geometry.width()}×{geometry.height()}", name)
+        index = self.screen_combo.findData(current)
+        self.screen_combo.setCurrentIndex(max(0, index))
+        self.screen_combo.blockSignals(False)
+
+    def _save_presenter_settings(self, *_args) -> None:
+        self.config.gain_px_per_rad = self.gain_spin.value()
+        self.config.smoothing = self.smoothing_spin.value()
+        self.config.auto_hide_laser_ms = self.auto_hide_spin.value()
+        self.config.invert_x = self.invert_x_check.isChecked()
+        self.config.invert_y = self.invert_y_check.isChecked()
+        self.config.laser_screen = str(self.screen_combo.currentData() or "all")
+        self.config.timer_seconds = self.timer_duration.value()
+        self.config.timer_mode = str(self.timer_mode_combo.currentData())
+        self.config.discovery_enabled = self.discovery_check.isChecked()
+        self.config.remote_actions = {action: combo.currentText() for action, combo in self.key_combos.items()}
+        self.controller.apply_config()
+        self.controller.update_laser_settings(self.config.laser)
+        self.controller.push_remote_settings()
+        if hasattr(self, "overlay"):
+            self.overlay.set_selected_screen(self.config.laser_screen)
+            self.overlay.set_settings(self.config.laser)
+        try:
+            self.config.save()
+            self.settings_status.setText("Saved to ~/.config/slidex/config.json")
+        except OSError as exc:
+            self.settings_status.setText(f"Save failed: {exc}")
+        if self.config.discovery_enabled != self.controller._discovery_enabled_runtime:
+            self.controller.restart_discovery()
+
+    def _choose_laser_color(self) -> None:
+        color = QColorDialog.getColor(parent=self, title="Laser dot colour")
+        if not color.isValid():
+            return
+        self.config.laser.color = color.name().upper()
+        self.color_btn.setText(f"Dot colour: {self.config.laser.color}")
+        if self.overlay is not None:
+            self.overlay.set_settings(self.config.laser)
+        try:
+            self.config.save()
+        except OSError as exc:
+            self.settings_status.setText(f"Save failed: {exc}")
+
+    def _check_updates(self) -> None:
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("Checking…")
+        threading.Thread(target=self._update_worker, daemon=True, name="slidex-update-check").start()
+
+    def _update_worker(self) -> None:
+        import json
+        from urllib.request import Request, urlopen
+
+        try:
+            request = Request(
+                "https://api.github.com/repos/byte-sajid/SlideX/releases/latest",
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "SlideX-update-checker"},
+            )
+            with urlopen(request, timeout=5) as response:
+                release = json.loads(response.read(512_000).decode("utf-8"))
+            tag = str(release.get("tag_name", "")).lstrip("v")
+            url = str(release.get("html_url", "https://github.com/byte-sajid/SlideX/releases/latest"))
+            self.update_result.emit((tag, url, None))
+        except Exception as exc:
+            self.update_result.emit(("", "", str(exc)))
+
+    def _show_update_result(self, result: tuple[str, str, str | None]) -> None:
+        tag, url, error = result
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText("Check for updates")
+        if error:
+            QMessageBox.warning(self, "Update check failed", f"Could not check GitHub Releases.\n\n{error}")
+            return
+        from .. import __version__
+        if self._version_key(tag) > self._version_key(__version__):
+            answer = QMessageBox.question(
+                self, "SlideX update available", f"SlideX {tag} is available (installed: {__version__}).\n\nOpen the release page?",
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                QDesktopServices.openUrl(QUrl(url))
+        else:
+            QMessageBox.information(self, "SlideX is up to date", f"You have SlideX {__version__}, the latest release.")
+
+    @staticmethod
+    def _version_key(value: str) -> tuple[int, ...]:
+        parts = value.split(".")
+        try:
+            return tuple(int(part) for part in parts)
+        except ValueError:
+            return (0,)
 
     # -- pairing --------------------------------------------------------------
     def _pair_hint_text(self) -> str:
@@ -467,6 +719,7 @@ class MainWindow(QMainWindow):
 
     def _apply_interfaces(self, entries: list[tuple[str, str]]) -> None:
         self._scan_busy = False
+        self.refresh_screen_choices()
         if entries == self._interfaces:
             return
         previous_ip = self._selected_ip()
@@ -629,6 +882,10 @@ class MainWindow(QMainWindow):
         clients = self.controller.registry.all()
         count = len(clients)
         self._refresh_token_label()
+        elapsed = int(self.controller.timer_elapsed())
+        seconds = max(0, self.config.timer_seconds - elapsed) if self.config.timer_mode == "countdown" else elapsed
+        mode = "Countdown" if self.config.timer_mode == "countdown" else "Elapsed"
+        self.timer_label.setText(f"{mode} · {'▶' if self.controller._timer_running else 'Ⅱ'} {seconds // 60:02d}:{seconds % 60:02d}")
 
         if count:
             names = ", ".join(f"{client.display_name} ({client.ip})" for client in clients)

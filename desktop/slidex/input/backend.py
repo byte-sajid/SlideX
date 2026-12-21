@@ -15,7 +15,7 @@ from abc import ABC, abstractmethod
 
 log = logging.getLogger(__name__)
 
-KEY_NAMES = ("right", "left", "f5", "escape", "b")
+KEY_NAMES = ("right", "left", "up", "down", "pageup", "pagedown", "space", "home", "end", "enter", "f5", "escape", "b")
 
 
 class InjectionError(RuntimeError):
