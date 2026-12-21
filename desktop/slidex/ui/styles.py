@@ -89,6 +89,13 @@ QFrame#qrFrame {{
 }}
 QLabel#qrFrame {{ background-color: #FFFFFF; border: 1px solid {BORDER}; border-radius: 12px; padding: 10px; }}
 
+QFrame#permissionBanner {{
+    background-color: rgba(255, 176, 32, 0.10);
+    border: 1px solid rgba(255, 176, 32, 0.45);
+    border-radius: 12px;
+}}
+QLabel#bannerText {{ color: {TEXT}; font-size: 12px; }}
+
 QPushButton {{
     background-color: {PANEL_ALT};
     border: 1px solid {BORDER};

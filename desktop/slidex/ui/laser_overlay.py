@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import QWidget
 
 from ..config import LaserSettings
 from ..core.laser import Bounds, LaserState
+from .macos_window import apply_overlay_behaviour
 from .x11_input_shape import X11InputShape
 
 log = logging.getLogger(__name__)
@@ -103,6 +104,7 @@ class LaserOverlay(QWidget):
         self.sync_geometry()
         self.show()
         self.raise_()
+        apply_overlay_behaviour(self)
         self._frame_timer.start()
         self._top_timer.start()
 
@@ -191,6 +193,9 @@ class LaserOverlay(QWidget):
     def showEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().showEvent(event)
         self.raise_()
+        # Qt re-creates the platform window on some reparenting paths, and
+        # AppKit resets panel behaviour on show; re-apply both every time.
+        apply_overlay_behaviour(self)
         self._last_rect = None
         self._apply_click_through()
 

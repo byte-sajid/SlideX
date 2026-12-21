@@ -31,6 +31,7 @@ from ..core.controller import Controller
 from ..net.netinfo import snapshot
 from ..net.protocol import build_pairing_uri
 from .icons import app_icon
+from .permissions import accessibility_trusted, open_accessibility_settings
 from .qr import save_qr_png
 from .qr_view import MAX_SIDE_PX, MIN_SIDE_PX, QrView
 
@@ -38,6 +39,7 @@ log = logging.getLogger(__name__)
 
 REFRESH_MS = 1000
 INTERFACE_REFRESH_MS = 3000
+PERMISSION_POLL_MS = 2000
 MAX_LOG_LINES = 300
 #: Below this content width the two-column body is replaced by one column.
 STACK_BELOW_PX = 900
@@ -78,6 +80,7 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._tray_available = False
         self._scan_busy = False
+        self._permission_dismissed = False
 
         self.setWindowTitle("Presentation Remote")
         self.setWindowIcon(app_icon())
@@ -116,6 +119,14 @@ class MainWindow(QMainWindow):
         root.setSpacing(14)
 
         root.addLayout(self._build_header())
+
+        self._permission_banner = self._build_permission_banner()
+        root.addWidget(self._permission_banner)
+
+        self._permission_timer = QTimer(self)
+        self._permission_timer.setInterval(PERMISSION_POLL_MS)
+        self._permission_timer.timeout.connect(self._refresh_permission_banner)
+        self._refresh_permission_banner()
 
         self._body = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self._body.setSpacing(16)
@@ -159,6 +170,54 @@ class MainWindow(QMainWindow):
         self.status_pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(self.status_pill, 0, Qt.AlignmentFlag.AlignVCenter)
         return header
+
+    def _build_permission_banner(self) -> QFrame:
+        """macOS-only warning shown until Accessibility is granted."""
+        banner = QFrame()
+        banner.setObjectName("permissionBanner")
+        banner.setVisible(False)
+        layout = QHBoxLayout(banner)
+        layout.setContentsMargins(16, 12, 14, 12)
+        layout.setSpacing(12)
+
+        text = QLabel(
+            "macOS blocks synthetic key presses until SlideX is allowed in "
+            "System Settings → Privacy & Security → Accessibility. The laser and "
+            "pairing already work; slide keys start as soon as you tick SlideX."
+        )
+        text.setWordWrap(True)
+        text.setObjectName("bannerText")
+        layout.addWidget(text, 1)
+
+        open_btn = QPushButton("Open settings")
+        open_btn.clicked.connect(open_accessibility_settings)
+        self._permission_open_btn = open_btn
+        layout.addWidget(open_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        dismiss_btn = QPushButton("Dismiss")
+        dismiss_btn.clicked.connect(self._dismiss_permission_banner)
+        self._permission_dismiss_btn = dismiss_btn
+        layout.addWidget(dismiss_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        return banner
+
+    def _refresh_permission_banner(self) -> None:
+        granted = accessibility_trusted()
+        if granted is None or granted or self._permission_dismissed:
+            self._permission_banner.setVisible(False)
+            self._permission_timer.stop()
+            return
+        self._permission_banner.setVisible(True)
+        if not self._permission_timer.isActive():
+            self._permission_timer.start()
+
+    def _dismiss_permission_banner(self) -> None:
+        self._permission_dismissed = True
+        self._permission_banner.setVisible(False)
+        self._permission_timer.stop()
+        self._append_log(
+            "Accessibility permission not granted — slide keys will be ignored by macOS.",
+            "warn",
+        )
 
     def _build_pair_card(self) -> QFrame:
         card = QFrame()
