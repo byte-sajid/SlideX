@@ -107,6 +107,7 @@ class TcpServer(QObject):
     client_connected = pyqtSignal(str, str)  # ip, device
     client_disconnected = pyqtSignal(str)  # ip
     command_received = pyqtSignal(str, str, str)  # action, msg_id, ip
+    settings_received = pyqtSignal(str, object)  # ip, raw settings dict
     protocol_event = pyqtSignal(str)  # human readable line for the activity log
     connection_error = pyqtSignal(str)  # fatal server error after start
 
@@ -339,6 +340,12 @@ class TcpServer(QObject):
                 self._registry.touch(conn.ip)
             elif kind == "cmd":
                 self._handle_cmd(conn, payload)
+            elif kind == "settings":
+                settings = payload.get("laser")
+                if isinstance(settings, dict):
+                    self.settings_received.emit(conn.ip, settings)
+                else:
+                    conn.send({"type": "error", "code": "bad_settings", "message": "laser settings must be an object"})
             elif kind == "bye":
                 log.info("client %s said bye", conn.ip)
                 return

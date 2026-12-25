@@ -1,6 +1,7 @@
 package com.slidex.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,6 +76,31 @@ fun SettingsSheet(
                 fontSize = 13.sp,
             )
             Spacer(Modifier.height(18.dp))
+
+            Text("Desktop pointer", color = Sb.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            SliderRow(
+                title = "Dot size",
+                valueLabel = String.format(Locale.US, "%.0f px", state.desktopLaser.corePx),
+                value = state.desktopLaser.corePx,
+                range = 2f..20f,
+                onChange = { onChange(settings.copy(pointerCorePx = it)) },
+            )
+            SliderRow(
+                title = "Glow size",
+                valueLabel = String.format(Locale.US, "%.0f px", state.desktopLaser.glowPx),
+                value = state.desktopLaser.glowPx,
+                range = 8f..80f,
+                onChange = { onChange(settings.copy(pointerGlowPx = it)) },
+            )
+            PointerColorPicker(
+                color = state.desktopLaser.color,
+                onChange = { onChange(settings.copy(pointerColor = it)) },
+            )
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = Sb.Border)
+            Spacer(Modifier.height(12.dp))
 
             SliderRow(
                 title = "Sensitivity",
@@ -181,6 +207,35 @@ fun SettingsSheet(
             Spacer(Modifier.height(26.dp))
         }
     }
+}
+
+@Composable
+private fun PointerColorPicker(color: String, onChange: (String) -> Unit) {
+    val presets = listOf("#FF2A2A", "#FF8A00", "#FFD400", "#35C759", "#00B7FF", "#5E6BFF", "#D946EF", "#FFFFFF")
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text("Pointer colour", color = Sb.Text, fontSize = 15.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            presets.forEach { preset ->
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp)
+                        .clickable { onChange(preset) },
+                    shape = RoundedCornerShape(50),
+                    color = parseColor(preset),
+                    border = BorderStroke(if (preset.equals(color, ignoreCase = true)) 3.dp else 1.dp, if (preset.equals(color, ignoreCase = true)) Sb.Text else Sb.Border),
+                ) {}
+            }
+        }
+        Text("Selected: ${color.uppercase()}", color = Sb.Muted, fontSize = 12.sp)
+    }
+}
+
+private fun parseColor(value: String): Color = try {
+    Color(android.graphics.Color.parseColor(value))
+} catch (_: IllegalArgumentException) {
+    Color(0xFFFF2A2A)
 }
 
 @Composable

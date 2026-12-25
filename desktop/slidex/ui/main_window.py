@@ -4,19 +4,20 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QGuiApplication
+from PyQt6.QtGui import QColor, QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import (
     QBoxLayout,
     QCheckBox,
     QColorDialog,
     QComboBox,
     QDoubleSpinBox,
+    QFormLayout,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -26,6 +27,7 @@ from PyQt6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -47,26 +49,25 @@ INTERFACE_REFRESH_MS = 3000
 PERMISSION_POLL_MS = 2000
 MAX_LOG_LINES = 300
 #: Below this content width the two-column body is replaced by one column.
-STACK_BELOW_PX = 900
+STACK_BELOW_PX = 560
+COMPACT_BELOW_PX = 760
+SHORT_WINDOW_PX = 700
 
 
-def startup_geometry(min_w: int = 760, min_h: int = 520, w: int = 980, h: int = 700) -> tuple[int, int, int, int]:
+def startup_geometry(min_w: int = 680, min_h: int = 520, w: int = 980, h: int = 700) -> tuple[int, int, int, int]:
     """Window minimum and initial size that fit the screen the app opens on.
 
-    The previous fixed 920x660 minimum is larger than the whole working area of
-    a 1366x768 laptop at 125 % scaling, so the window was cut off by the screen
-    and the bottom of the layout (and sometimes the QR) was unreachable. The
-    smaller default minimum also allows a deliberate "mini" window; the scroll
-    area keeps everything reachable at that size.
+    Keep the launch window within the available work area and prefer a compact
+    stacked layout on short displays so the Remote page opens without scrolling.
     """
     screen = QGuiApplication.primaryScreen()
     if screen is None:  # pragma: no cover - no display
         return min_w, min_h, w, h
     available = screen.availableGeometry()
-    low_w = max(560, min(min_w, available.width() - 40))
-    low_h = max(420, min(min_h, available.height() - 60))
-    start_w = max(low_w, min(w, available.width() - 60))
-    start_h = max(low_h, min(h, available.height() - 90))
+    low_w = max(520, min(min_w, available.width() - 32))
+    low_h = max(420, min(min_h, available.height() - 48))
+    start_w = max(low_w, min(w, available.width() - 32))
+    start_h = max(low_h, min(h, available.height() - 48))
     return low_w, low_h, start_w, start_h
 
 
@@ -124,8 +125,9 @@ class MainWindow(QMainWindow):
         central = QWidget()
         central.setObjectName("central")
         root = QVBoxLayout(central)
-        root.setContentsMargins(22, 18, 22, 16)
-        root.setSpacing(14)
+        self._root_layout = root
+        root.setContentsMargins(12, 8, 12, 6)
+        root.setSpacing(4)
 
         root.addLayout(self._build_header())
 
@@ -137,21 +139,30 @@ class MainWindow(QMainWindow):
         self._permission_timer.timeout.connect(self._refresh_permission_banner)
         self._refresh_permission_banner()
 
+        self._pages = QTabWidget()
+        self._pages.setDocumentMode(True)
+        self._pages.setObjectName("mainPages")
+        main_page = QWidget()
+        main_layout = QVBoxLayout(main_page)
+        main_layout.setContentsMargins(0, 2, 0, 0)
+        main_layout.setSpacing(4)
         self._body = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        self._body.setSpacing(16)
+        self._body.setSpacing(10)
         self._pair_card = self._build_pair_card()
         self._side_column = self._build_side_column()
         self._body.addWidget(self._pair_card, 5)
         self._body.addWidget(self._side_column, 4)
         self._stacked = False
-        root.addLayout(self._body, 1)
+        main_layout.addLayout(self._body, 1)
+        self._footer = self._build_footer()
+        main_layout.addWidget(self._footer)
+        self._pages.addTab(main_page, "Remote")
+        self._pages.addTab(self._build_settings_page(), "Settings")
+        self._pages.currentChanged.connect(self._on_page_changed)
+        root.addWidget(self._pages, 1)
 
-        root.addWidget(self._build_footer())
-
-        # A scroll area (not clipping) is what keeps the complete QR and every
-        # control reachable when the window is smaller than the layout's ideal
-        # size — small laptop screens, high display scaling, or a user-chosen
-        # "mini" window.
+        # A scroll area is retained only as a safety net for unusually small
+        # user-resized windows; the default Remote page is sized to fit.
         scroll = QScrollArea(self)
         scroll.setObjectName("rootScroll")
         scroll.setWidget(central)
@@ -232,32 +243,34 @@ class MainWindow(QMainWindow):
         card = QFrame()
         card.setObjectName("card")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(8)
 
-        heading = QLabel("PAIR YOUR PHONE")
+        heading = QLabel("Connect a phone")
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
 
         self.qr_frame = QFrame()
         self.qr_frame.setObjectName("qrFrame")
         self.qr_frame.setMaximumSize(MAX_SIDE_PX + 22, MAX_SIDE_PX + 22)
-        self.qr_frame.setMinimumSize(MIN_SIDE_PX + 22, MIN_SIDE_PX + 22)
+        self.qr_frame.setMinimumSize(178, 178)
         qr_layout = QVBoxLayout(self.qr_frame)
         qr_layout.setContentsMargins(10, 10, 10, 10)
         self.qr_view = QrView()
         self.qr_view.setToolTip("Scan with the SlideX Android app")
         self.qr_label = self.qr_view  # kept for backwards-compatible references
         qr_layout.addWidget(self.qr_view)
-        qr_row = QHBoxLayout()
-        qr_row.addStretch(1)
-        qr_row.addWidget(self.qr_frame, 0, Qt.AlignmentFlag.AlignCenter)
-        qr_row.addStretch(1)
-        layout.addLayout(qr_row, 1)
+        self.qr_row = QHBoxLayout()
+        self.qr_row.addStretch(1)
+        self.qr_row.addWidget(self.qr_frame, 0, Qt.AlignmentFlag.AlignCenter)
+        self.qr_row.addStretch(1)
+        self.qr_row.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(self.qr_row, 1)
 
         self.uri_label = QLabel("slidex://…")
         self.uri_label.setObjectName("uri")
         self.uri_label.setWordWrap(True)
+        self.uri_label.setTextFormat(Qt.TextFormat.PlainText)
         self.uri_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.uri_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.uri_label)
@@ -375,7 +388,7 @@ class MainWindow(QMainWindow):
         self.activity_view = QPlainTextEdit()
         self.activity_view.setReadOnly(True)
         self.activity_view.setMaximumBlockCount(MAX_LOG_LINES)
-        self.activity_view.setMinimumHeight(180)
+        self.activity_view.setMinimumHeight(88)
         self.activity_view.setPlaceholderText("Commands from the phone will appear here.")
         activity_layout.addWidget(self.activity_view, 1)
         layout.addWidget(activity_card, 1)
@@ -398,23 +411,27 @@ class MainWindow(QMainWindow):
         tips.setWordWrap(True)
         tips.setObjectName("hint")
         help_layout.addWidget(tips)
-        layout.addWidget(help_card)
+        # Troubleshooting stays available from the footer; keep the launch
+        # screen focused on pairing and live connection state.
 
+        return column
+
+    def _build_settings_page(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 10, 0, 0)
+        outer.setSpacing(10)
         presenter_card = QFrame()
         presenter_card.setObjectName("card")
         presenter = QVBoxLayout(presenter_card)
-        presenter.setContentsMargins(18, 16, 18, 16)
-        presenter.setSpacing(8)
-        title = QLabel("PRESENTER CONTROLS")
+        presenter.setContentsMargins(16, 14, 16, 14)
+        presenter.setSpacing(6)
+        title = QLabel("Presenter settings")
         title.setObjectName("sectionTitle")
         presenter.addWidget(title)
 
         self.screen_combo = QComboBox()
         self.refresh_screen_choices()
-        screen_row = QHBoxLayout()
-        screen_row.addWidget(QLabel("Laser screen"))
-        screen_row.addWidget(self.screen_combo, 1)
-        presenter.addLayout(screen_row)
 
         self.gain_spin = QDoubleSpinBox()
         self.gain_spin.setRange(100, 5000)
@@ -434,67 +451,50 @@ class MainWindow(QMainWindow):
         self.invert_x_check.setChecked(self.config.invert_x)
         self.invert_y_check = QCheckBox("Invert Y")
         self.invert_y_check.setChecked(self.config.invert_y)
-        tuning = QHBoxLayout()
-        tuning.addWidget(QLabel("Gain"))
-        tuning.addWidget(self.gain_spin)
-        tuning.addWidget(QLabel("Smoothing"))
-        tuning.addWidget(self.smoothing_spin)
-        tuning.addWidget(QLabel("Auto-hide"))
-        tuning.addWidget(self.auto_hide_spin)
-        presenter.addLayout(tuning)
+        self._settings_grid = QGridLayout()
+        self._settings_grid.setHorizontalSpacing(10)
+        self._settings_grid.setVerticalSpacing(3)
+        self._tuning_controls = [
+            ("Laser screen", self.screen_combo),
+            ("Pointer gain", self.gain_spin),
+            ("Smoothing", self.smoothing_spin),
+            ("Auto-hide", self.auto_hide_spin),
+        ]
+        presenter.addLayout(self._settings_grid)
         invert_row = QHBoxLayout()
         invert_row.addWidget(self.invert_x_check)
         invert_row.addWidget(self.invert_y_check)
+        invert_row.addStretch(1)
         self.color_btn = QPushButton(f"Dot colour: {self.config.laser.color}")
+        self.color_btn.setToolTip("Choose the pointer colour. The current saved colour opens selected.")
         invert_row.addWidget(self.color_btn)
         presenter.addLayout(invert_row)
 
-        timer_row = QHBoxLayout()
-        self.timer_duration = QSpinBox()
-        self.timer_duration.setRange(60, 86400)
-        self.timer_duration.setSingleStep(60)
-        self.timer_duration.setSuffix(" s")
-        self.timer_duration.setValue(self.config.timer_seconds)
-        self.timer_mode_combo = QComboBox()
-        self.timer_mode_combo.addItem("Countdown", "countdown")
-        self.timer_mode_combo.addItem("Elapsed", "elapsed")
-        self.timer_mode_combo.setCurrentIndex(0 if self.config.timer_mode == "countdown" else 1)
-        timer_row.addWidget(QLabel("Timer"))
-        timer_row.addWidget(self.timer_duration)
-        timer_row.addWidget(self.timer_mode_combo)
-        presenter.addLayout(timer_row)
-
         self.key_combos: dict[str, QComboBox] = {}
-        key_row = QHBoxLayout()
+        self._key_grid = QGridLayout()
+        self._key_grid.setHorizontalSpacing(10)
+        self._key_grid.setVerticalSpacing(3)
+        self._key_controls = []
         for action in ("next", "prev", "start", "exit", "black"):
             combo = QComboBox()
             combo.addItems(PRESENTATION_KEYS)
             combo.setCurrentText(self.config.remote_actions.get(action, "right"))
             combo.setToolTip(f"Key sent for remote action: {action}")
             self.key_combos[action] = combo
-            key_row.addWidget(QLabel(action.title()))
-            key_row.addWidget(combo)
-        presenter.addLayout(key_row)
+            self._key_controls.append((action.title(), combo))
+        presenter.addLayout(self._key_grid)
 
         self.discovery_check = QCheckBox("Enable token-free network discovery")
         self.discovery_check.setChecked(self.config.discovery_enabled)
+        self.discovery_check.setToolTip("Allow compatible phones on this network to find SlideX without scanning the QR code.")
         presenter.addWidget(self.discovery_check)
-        self.timer_label = QLabel("Timer · 10:00")
-        self.timer_label.setObjectName("hint")
-        presenter.addWidget(self.timer_label)
-        timer_buttons = QHBoxLayout()
-        self.timer_start_btn = QPushButton("Start / Resume")
-        self.timer_pause_btn = QPushButton("Pause")
-        self.timer_reset_btn = QPushButton("Reset")
-        timer_buttons.addWidget(self.timer_start_btn)
-        timer_buttons.addWidget(self.timer_pause_btn)
-        timer_buttons.addWidget(self.timer_reset_btn)
-        presenter.addLayout(timer_buttons)
         self.settings_status = QLabel("Changes save automatically")
         self.settings_status.setObjectName("hint")
         presenter.addWidget(self.settings_status)
-        layout.addWidget(presenter_card)
-        return column
+        self._populate_responsive_grids(4 if self.width() >= 900 else 2)
+        outer.addWidget(presenter_card)
+        outer.addStretch(1)
+        return page
 
     def _build_footer(self) -> QWidget:
         footer = QWidget()
@@ -504,6 +504,7 @@ class MainWindow(QMainWindow):
         version.setObjectName("hint")
         self.local_ips_label = QLabel("")
         self.local_ips_label.setObjectName("hint")
+        self.local_ips_label.setToolTip("Available addresses are listed in the Network selector.")
         self.docs_btn = QPushButton("Troubleshooting")
         self.docs_btn.setFlat(True)
         layout.addWidget(version)
@@ -542,35 +543,19 @@ class MainWindow(QMainWindow):
         self.invert_x_check.toggled.connect(self._save_presenter_settings)
         self.invert_y_check.toggled.connect(self._save_presenter_settings)
         self.color_btn.clicked.connect(self._choose_laser_color)
-        self.timer_duration.valueChanged.connect(self._save_presenter_settings)
-        self.timer_mode_combo.currentIndexChanged.connect(self._save_presenter_settings)
         self.discovery_check.toggled.connect(self._save_presenter_settings)
-        self.timer_start_btn.clicked.connect(lambda: self._timer_action("timer_start"))
-        self.timer_pause_btn.clicked.connect(lambda: self._timer_action("timer_pause"))
-        self.timer_reset_btn.clicked.connect(lambda: self._timer_action("timer_reset"))
         for combo in self.key_combos.values():
             combo.currentTextChanged.connect(self._save_presenter_settings)
 
     def _send_settings_to_new_clients(self) -> None:
         self.controller.push_remote_settings()
 
-    def _timer_action(self, action: str) -> None:
-        if action == "timer_start" and not self.controller._timer_running:
-            self.controller._timer_started_at = time.monotonic()
-            self.controller._timer_running = True
-        elif action == "timer_pause" and self.controller._timer_running:
-            self.controller._timer_elapsed_before_pause = self.controller.timer_elapsed()
-            self.controller._timer_started_at = None
-            self.controller._timer_running = False
-        elif action == "timer_reset":
-            self.controller._timer_started_at = None
-            self.controller._timer_elapsed_before_pause = 0.0
-            self.controller._timer_running = False
-        self._refresh_state()
-
     def _apply_laser_settings(self, settings) -> None:
         self.config.laser = settings
         self.color_btn.setText(f"Dot colour: {settings.color}")
+        self.color_btn.setStyleSheet(
+            f"QPushButton {{ border-left: 5px solid {settings.color}; }}"
+        )
         if self.overlay is not None:
             self.overlay.set_settings(settings)
 
@@ -600,8 +585,6 @@ class MainWindow(QMainWindow):
         self.config.invert_x = self.invert_x_check.isChecked()
         self.config.invert_y = self.invert_y_check.isChecked()
         self.config.laser_screen = str(self.screen_combo.currentData() or "all")
-        self.config.timer_seconds = self.timer_duration.value()
-        self.config.timer_mode = str(self.timer_mode_combo.currentData())
         self.config.discovery_enabled = self.discovery_check.isChecked()
         self.config.remote_actions = {action: combo.currentText() for action, combo in self.key_combos.items()}
         self.controller.apply_config()
@@ -619,13 +602,20 @@ class MainWindow(QMainWindow):
             self.controller.restart_discovery()
 
     def _choose_laser_color(self) -> None:
-        color = QColorDialog.getColor(parent=self, title="Laser dot colour")
+        dialog = QColorDialog(self)
+        dialog.setWindowTitle("Laser dot colour")
+        dialog.setCurrentColor(QColor(self.config.laser.color))
+        color = dialog.getColor()
         if not color.isValid():
             return
         self.config.laser.color = color.name().upper()
-        self.color_btn.setText(f"Dot colour: {self.config.laser.color}")
-        if self.overlay is not None:
-            self.overlay.set_settings(self.config.laser)
+        self._apply_laser_settings(self.config.laser)
+        self.controller.update_laser_settings(self.config.laser)
+        try:
+            self.config.save()
+            self.settings_status.setText("Saved · laser colour updated")
+        except OSError as exc:
+            self.settings_status.setText(f"Save failed: {exc}")
         try:
             self.config.save()
         except OSError as exc:
@@ -740,9 +730,7 @@ class MainWindow(QMainWindow):
                     break
         if entries:
             self.net_combo.setCurrentIndex(index)
-        self.local_ips_label.setText(
-            " · ".join(ip for _label, ip in entries) if entries else "No network interface found"
-        )
+        self.local_ips_label.setText("Network ready" if entries else "No network")
         self._refresh_qr()
 
         new_ip = self._selected_ip()
@@ -840,6 +828,9 @@ class MainWindow(QMainWindow):
         self._refresh_qr()
 
     # -- responsive layout ----------------------------------------------------
+    def _on_page_changed(self, _index: int) -> None:
+        self._apply_responsive_layout()
+
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt naming
         super().resizeEvent(event)
         self._apply_responsive_layout()
@@ -856,23 +847,76 @@ class MainWindow(QMainWindow):
         every control fully visible in a deliberate mini window.
         """
         width = self.centralWidget().viewport().width() if self.centralWidget() else self.width()
-        stacked = width < STACK_BELOW_PX
-        if stacked == self._stacked:
-            return
+        height = self.height()
+        # The Remote page no longer shares width with settings, so it can keep
+        # its two-column scan-first layout at a smaller outer window size.
+        remote_width = max(0, width - 32)
+        stacked = remote_width < STACK_BELOW_PX
+        compact = remote_width < COMPACT_BELOW_PX
+        short = height < SHORT_WINDOW_PX
         self._stacked = stacked
         self._body.setDirection(
             QBoxLayout.Direction.TopToBottom if stacked else QBoxLayout.Direction.LeftToRight
         )
-        # In one column the QR card is no longer height-limited by the window,
-        # so reserve a full-size code (the scroll area absorbs the extra height).
-        qr_side = 342 if stacked else MIN_SIDE_PX + 22
+        # Keep the QR large enough to scan while avoiding a dominant block on
+        # narrow windows. On short screens the scroll area remains the fallback.
+        available_h = max(0, self.centralWidget().viewport().height())
+        fit_qr_side = max(154, min(276, available_h - 320))
+        qr_side = min(fit_qr_side, max(154, available_h - 408))
+        if compact:
+            qr_side = min(qr_side, 220)
         self.qr_frame.setMinimumSize(qr_side, qr_side)
+        self.qr_frame.setMaximumSize(qr_side, qr_side)
+        self.qr_row.setStretch(0, 1)
+        self.qr_row.setStretch(2, 1)
+        self._root_layout.setContentsMargins(
+            12 if compact else 18 if stacked else 22,
+            12 if compact else 16 if stacked else 18,
+            12 if compact else 18 if stacked else 22,
+            12 if compact else 14 if stacked else 16,
+        )
+        self._root_layout.setSpacing(10 if compact else 12 if stacked else 14)
+        self._footer.setVisible(not compact)
+        self._body.setSpacing(10 if compact else 14 if stacked else 16)
+        self.activity_view.setMinimumHeight(64 if short else 88)
+        self.activity_view.setMaximumHeight(100 if short else 132)
+        if stacked:
+            self.activity_view.setMaximumHeight(100 if short else 132)
+        else:
+            self.activity_view.setMaximumHeight(108 if short else 144)
+        settings_width = width - 32
+        self._populate_responsive_grids(
+            4 if settings_width >= 900 else 2 if settings_width >= 560 else 1
+        )
         if stacked:
             self._body.setStretch(0, 0)
             self._body.setStretch(1, 1)
         else:
             self._body.setStretch(0, 5)
             self._body.setStretch(1, 4)
+
+    def _populate_responsive_grids(self, columns: int) -> None:
+        """Place presenter controls in compact columns without horizontal clipping."""
+        if not hasattr(self, "_settings_grid"):
+            return
+        for grid, controls in (
+            (self._settings_grid, self._tuning_controls),
+            (self._key_grid, self._key_controls),
+        ):
+            while grid.count():
+                item = grid.takeAt(0)
+                widget = item.widget()
+                if widget is not None and widget not in [control for _, control in controls]:
+                    widget.deleteLater()
+            for index, (text, control) in enumerate(controls):
+                row, col = divmod(index, columns)
+                label = QLabel(text)
+                label.setObjectName("muted")
+                label.setBuddy(control)
+                grid.addWidget(label, row * 2, col)
+                grid.addWidget(control, row * 2 + 1, col)
+            for col in range(columns):
+                grid.setColumnStretch(col, 1)
 
     # -- state ----------------------------------------------------------------
     def _on_tick(self) -> None:
@@ -882,11 +926,6 @@ class MainWindow(QMainWindow):
         clients = self.controller.registry.all()
         count = len(clients)
         self._refresh_token_label()
-        elapsed = int(self.controller.timer_elapsed())
-        seconds = max(0, self.config.timer_seconds - elapsed) if self.config.timer_mode == "countdown" else elapsed
-        mode = "Countdown" if self.config.timer_mode == "countdown" else "Elapsed"
-        self.timer_label.setText(f"{mode} · {'▶' if self.controller._timer_running else 'Ⅱ'} {seconds // 60:02d}:{seconds % 60:02d}")
-
         if count:
             names = ", ".join(f"{client.display_name} ({client.ip})" for client in clients)
             self.clients_label.setText(
@@ -925,8 +964,8 @@ class MainWindow(QMainWindow):
         if not self._interfaces:
             self.status_pill.setText("No network")
             self.status_pill.setObjectName("pillWarn")
-            self.status_pill.style().unpolish(self.status_pill)
-            self.status_pill.style().polish(self.status_pill)
+        self.status_pill.style().unpolish(self.status_pill)
+        self.status_pill.style().polish(self.status_pill)
 
     def _recheck_backend(self) -> None:
         backend = self.controller.refresh_backend()

@@ -42,7 +42,7 @@ data class WelcomeInfo(
     val maxDeltaRad: Float,
 )
 
-data class LaserStateInfo(
+    data class LaserStateInfo(
     val active: Boolean,
     val clients: Int,
     val backend: String,
@@ -54,6 +54,7 @@ sealed interface ServerMessage {
     data class Ack(val id: String, val ok: Boolean, val error: String?) : ServerMessage
     data class Pong(val t: Long, val serverT: Long) : ServerMessage
     data class LaserState(val info: LaserStateInfo) : ServerMessage
+    data class RemoteSettings(val actions: Map<String, String>, val laser: Map<String, Any>) : ServerMessage
     data class ServerError(val code: String, val message: String) : ServerMessage
     data object Shutdown : ServerMessage
     data class Unknown(val type: String) : ServerMessage
@@ -190,6 +191,18 @@ object Protocol {
         .put("t", epochMillis)
         .toString()
 
+    fun laserSettingsFrame(settings: AppSettings): String = JSONObject()
+        .put("v", VERSION)
+        .put("type", "settings")
+        .put(
+            "laser",
+            JSONObject()
+                .put("core_px", settings.pointerCorePx.toDouble())
+                .put("glow_px", settings.pointerGlowPx.toDouble())
+                .put("color", settings.pointerColor),
+        )
+        .toString()
+
     fun byeFrame(): String = JSONObject()
         .put("v", VERSION)
         .put("type", "bye")
@@ -251,6 +264,25 @@ object Protocol {
                     backend = frame.optString("input_backend"),
                 ),
             )
+
+            "settings" -> {
+                val actionObject = frame.optJSONObject("actions")
+                val actions = buildMap {
+                    actionObject?.keys()?.forEach { key ->
+                        actionObject.optString(key).takeIf { it.isNotBlank() }?.let { put(key, it) }
+                    }
+                }
+                val laserObject = frame.optJSONObject("laser")
+                val laser = buildMap<String, Any> {
+                    laserObject?.let { obj ->
+                        if (obj.has("core_px")) put("core_px", obj.optDouble("core_px"))
+                        if (obj.has("glow_px")) put("glow_px", obj.optDouble("glow_px"))
+                        if (obj.has("color")) put("color", obj.optString("color"))
+                        if (obj.has("opacity")) put("opacity", obj.optDouble("opacity"))
+                    }
+                }
+                ServerMessage.RemoteSettings(actions, laser)
+            }
 
             "error" -> ServerMessage.ServerError(
                 code = frame.optString("code"),

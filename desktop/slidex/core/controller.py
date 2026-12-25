@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import logging
 import sys
-import time
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
@@ -103,11 +102,9 @@ class Controller(QObject):
         self._discovery_enabled_runtime = False
         self._started = False
         self._black_active = False
-        self._timer_started_at: float | None = None
-        self._timer_elapsed_before_pause = 0.0
-        self._timer_running = False
 
         self.tcp.command_received.connect(self._on_command)
+        self.tcp.settings_received.connect(self._on_remote_settings)
         self.tcp.client_connected.connect(self._on_client_connected)
         self.tcp.client_disconnected.connect(self._on_client_disconnected)
         self.tcp.protocol_event.connect(lambda msg: self.activity.emit(msg, "info"))
@@ -310,6 +307,32 @@ class Controller(QObject):
     def update_laser_settings(self, settings) -> None:
         self.config.laser = settings
         self.laser_settings_changed.emit(settings)
+        self._publish_laser_settings()
+
+    def _on_remote_settings(self, ip: str, raw: object) -> None:
+        """Apply validated laser appearance settings from an authenticated remote."""
+        from ..config import LaserSettings
+
+        if not isinstance(raw, dict):
+            return
+        current = self.config.laser
+        candidate = LaserSettings.from_dict({
+            "core_px": raw.get("core_px", current.core_px),
+            "glow_px": raw.get("glow_px", current.glow_px),
+            "color": raw.get("color", current.color),
+            "opacity": raw.get("opacity", current.opacity),
+        })
+        if candidate == current:
+            return
+        self.config.laser = candidate
+        self.laser_settings_changed.emit(candidate)
+        self._publish_laser_settings()
+        try:
+            self.config.save()
+        except OSError as exc:
+            self.activity.emit(f"Could not save pointer appearance from {ip}: {exc}", "warn")
+        else:
+            self.activity.emit(f"Pointer appearance updated by remote {ip}", "info")
 
     def restart_discovery(self) -> None:
         if self.discovery is not None:
@@ -332,11 +355,6 @@ class Controller(QObject):
             "info",
         )
 
-    def timer_elapsed(self) -> float:
-        if self._timer_running and self._timer_started_at is not None:
-            return self._timer_elapsed_before_pause + (time.monotonic() - self._timer_started_at)
-        return self._timer_elapsed_before_pause
-
     def set_remote_action(self, action: str, key: str) -> None:
         from ..config import PRESENTATION_KEYS
 
@@ -348,8 +366,22 @@ class Controller(QObject):
 
     def _apply_custom_actions(self) -> None:
         """Publish the host's presentation-only key map to connected remotes."""
-        frame = {"type": "settings", "actions": self.config.remote_actions}
+        frame = {
+            "type": "settings",
+            "actions": self.config.remote_actions,
+        }
         self.tcp.broadcast(frame)
+
+    def _publish_laser_settings(self) -> None:
+        self.tcp.broadcast({
+            "type": "settings",
+            "laser": {
+                "core_px": self.config.laser.core_px,
+                "glow_px": self.config.laser.glow_px,
+                "color": self.config.laser.color,
+                "opacity": self.config.laser.opacity,
+            },
+        })
 
     def push_remote_settings(self) -> None:
         self._apply_custom_actions()
@@ -359,6 +391,7 @@ class Controller(QObject):
         self.activity.emit(f"{device} connected from {ip}", "ok")
         self.clients_changed.emit()
         self.broadcast_state()
+        self._publish_laser_settings()
         # Connection callbacks are emitted after welcome; send the extension
         # frame only to clients that support it (legacy peers can ignore it).
         self._apply_custom_actions()

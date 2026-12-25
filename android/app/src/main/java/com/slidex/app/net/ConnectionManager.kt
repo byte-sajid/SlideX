@@ -34,8 +34,21 @@ data class RemoteUiState(
     val welcome: WelcomeInfo?,
     val settings: AppSettings,
     val notice: String?,
+    val desktopLaser: DesktopLaserSettings,
 ) {
     val isConnected: Boolean get() = connection is ConnState.Connected
+}
+
+data class DesktopLaserSettings(
+    val corePx: Float,
+    val glowPx: Float,
+    val color: String,
+) {
+    fun sanitized(): DesktopLaserSettings = copy(
+        corePx = corePx.coerceIn(1f, 40f),
+        glowPx = glowPx.coerceIn(2f, 120f),
+        color = color.uppercase().takeIf { Regex("^#[0-9A-F]{6}$").matches(it) } ?: "#FF2A2A",
+    )
 }
 
 private data class CoreState(
@@ -74,10 +87,14 @@ class ConnectionManager private constructor(context: Context) {
     private val _inputBackend = MutableStateFlow("")
     private val _welcome = MutableStateFlow<WelcomeInfo?>(null)
     private val _settings = MutableStateFlow(store.settings())
+    private val _desktopLaser = MutableStateFlow(
+        DesktopLaserSettings(_settings.value.pointerCorePx, _settings.value.pointerGlowPx, _settings.value.pointerColor),
+    )
     private val _notice = MutableStateFlow<String?>(null)
 
     private var connectJob: Job? = null
     private var noticeJob: Job? = null
+    private var pointerSettingsJob: Job? = null
 
     val hosts: StateFlow<List<PairedHost>> = _hosts.asStateFlow()
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -100,6 +117,7 @@ class ConnectionManager private constructor(context: Context) {
             welcome = _welcome.value,
             settings = core.settings,
             notice = notice,
+            desktopLaser = _desktopLaser.value,
         )
     }.stateIn(
         scope = scope,
@@ -112,6 +130,7 @@ class ConnectionManager private constructor(context: Context) {
             welcome = null,
             settings = _settings.value,
             notice = null,
+            desktopLaser = _desktopLaser.value,
         ),
     )
 
@@ -150,11 +169,31 @@ class ConnectionManager private constructor(context: Context) {
 
             override fun onWelcome(info: WelcomeInfo) {
                 _welcome.value = info
+                scope.launch { tcp.sendLaserSettings(_settings.value) }
             }
 
             override fun onLaserState(state: LaserStateInfo) {
                 _laserActive.value = state.active
                 _inputBackend.value = state.backend
+            }
+
+            override fun onRemoteSettings(actions: Map<String, String>, laser: Map<String, Any>) {
+                val old = _desktopLaser.value
+                val clean = DesktopLaserSettings(
+                    corePx = (laser["core_px"] as? Number)?.toFloat() ?: old.corePx,
+                    glowPx = (laser["glow_px"] as? Number)?.toFloat() ?: old.glowPx,
+                    color = laser["color"] as? String ?: old.color,
+                ).sanitized()
+                _desktopLaser.value = clean
+                val updated = _settings.value.copy(
+                    pointerCorePx = clean.corePx,
+                    pointerGlowPx = clean.glowPx,
+                    pointerColor = clean.color,
+                ).sanitized()
+                if (updated != _settings.value) {
+                    _settings.value = updated
+                    store.saveSettings(updated)
+                }
             }
 
             override fun onAck(id: String, ok: Boolean, error: String?) {
@@ -244,9 +283,20 @@ class ConnectionManager private constructor(context: Context) {
 
     fun updateSettings(updated: AppSettings) {
         val clean = updated.sanitized()
+        val previous = _settings.value
         _settings.value = clean
         store.saveSettings(clean)
         gyro.updateSettings(clean)
+        if (previous.pointerCorePx != clean.pointerCorePx ||
+            previous.pointerGlowPx != clean.pointerGlowPx ||
+            previous.pointerColor != clean.pointerColor
+        ) {
+            pointerSettingsJob?.cancel()
+            pointerSettingsJob = scope.launch {
+                delay(120)
+                if (tcp.connected) tcp.sendLaserSettings(_settings.value)
+            }
+        }
     }
 
     fun clearNotice() {

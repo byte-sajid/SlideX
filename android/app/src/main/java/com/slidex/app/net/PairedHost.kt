@@ -64,10 +64,16 @@ data class AppSettings(
     val invertX: Boolean = false,
     val invertY: Boolean = false,
     val haptics: Boolean = true,
+    val pointerCorePx: Float = 7f,
+    val pointerGlowPx: Float = 30f,
+    val pointerColor: String = "#FF2A2A",
 ) {
     fun sanitized(): AppSettings = copy(
         sensitivity = sensitivity.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY),
         deadzone = deadzone.coerceIn(MIN_DEADZONE, MAX_DEADZONE),
+        pointerCorePx = pointerCorePx.coerceIn(1f, 40f),
+        pointerGlowPx = pointerGlowPx.coerceIn(2f, 120f),
+        pointerColor = pointerColor.uppercase().takeIf { COLOR_PATTERN.matches(it) } ?: "#FF2A2A",
     )
 
     companion object {
@@ -75,6 +81,7 @@ data class AppSettings(
         const val MAX_SENSITIVITY = 3.0f
         const val MIN_DEADZONE = 0.0f
         const val MAX_DEADZONE = 0.2f
+        private val COLOR_PATTERN = Regex("^#[0-9A-F]{6}$")
     }
 }
 
@@ -126,6 +133,9 @@ class PairedHostStore(context: Context) {
         invertX = prefs.getBoolean(KEY_INVERT_X, false),
         invertY = prefs.getBoolean(KEY_INVERT_Y, false),
         haptics = prefs.getBoolean(KEY_HAPTICS, true),
+        pointerCorePx = prefs.getFloat(KEY_POINTER_CORE_PX, 7f),
+        pointerGlowPx = prefs.getFloat(KEY_POINTER_GLOW_PX, 30f),
+        pointerColor = prefs.getString(KEY_POINTER_COLOR, "#FF2A2A") ?: "#FF2A2A",
     ).sanitized()
 
     fun saveSettings(settings: AppSettings) {
@@ -136,6 +146,9 @@ class PairedHostStore(context: Context) {
             .putBoolean(KEY_INVERT_X, clean.invertX)
             .putBoolean(KEY_INVERT_Y, clean.invertY)
             .putBoolean(KEY_HAPTICS, clean.haptics)
+            .putFloat(KEY_POINTER_CORE_PX, clean.pointerCorePx)
+            .putFloat(KEY_POINTER_GLOW_PX, clean.pointerGlowPx)
+            .putString(KEY_POINTER_COLOR, clean.pointerColor)
             .apply()
     }
 
@@ -153,6 +166,9 @@ class PairedHostStore(context: Context) {
         private const val KEY_INVERT_X = "invert_x"
         private const val KEY_INVERT_Y = "invert_y"
         private const val KEY_HAPTICS = "haptics"
+        private const val KEY_POINTER_CORE_PX = "pointer_core_px"
+        private const val KEY_POINTER_GLOW_PX = "pointer_glow_px"
+        private const val KEY_POINTER_COLOR = "pointer_color"
         private const val MAX_HOSTS = 6
     }
 }

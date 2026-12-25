@@ -140,3 +140,31 @@ def test_static_diagnostics_work_without_starting_servers(make_controller):
     for key in ("bind", "backend", "interfaces", "best_ip", "firewall"):
         assert key in static, key
     controller.stop()
+
+
+def test_remote_laser_settings_are_sanitized_and_saved(make_controller):
+    controller = make_controller()
+    controller.config.save = lambda *args, **kwargs: None
+    observed = []
+    controller.laser_settings_changed.connect(observed.append)
+
+    controller._on_remote_settings("127.0.0.2", {
+        "core_px": 12,
+        "glow_px": 48,
+        "color": "#12AB34",
+        "opacity": 0.8,
+    })
+
+    assert controller.config.laser.core_px == 12
+    assert controller.config.laser.glow_px == 48
+    assert controller.config.laser.color == "#12AB34"
+    assert controller.config.laser.opacity == 0.8
+    assert observed and observed[-1] == controller.config.laser
+
+
+def test_remote_laser_settings_keep_existing_values_for_invalid_color(make_controller):
+    controller = make_controller()
+    controller.config.save = lambda *args, **kwargs: None
+    controller._on_remote_settings("127.0.0.2", {"color": "not-a-color", "core_px": 999})
+    assert controller.config.laser.color == "#FF2A2A"
+    assert controller.config.laser.core_px == 40

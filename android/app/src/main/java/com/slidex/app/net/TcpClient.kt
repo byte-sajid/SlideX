@@ -53,6 +53,7 @@ class TcpClient(
         fun onState(state: ConnState)
         fun onWelcome(info: WelcomeInfo)
         fun onLaserState(state: LaserStateInfo)
+        fun onRemoteSettings(actions: Map<String, String>, laser: Map<String, Any>)
         fun onAck(id: String, ok: Boolean, error: String?)
         fun onServerError(code: String, message: String)
     }
@@ -152,6 +153,7 @@ class TcpClient(
                             }
 
                             is ServerMessage.LaserState -> listener?.onLaserState(message.info)
+                            is ServerMessage.RemoteSettings -> listener?.onRemoteSettings(message.actions, message.laser)
 
                             is ServerMessage.ServerError ->
                                 listener?.onServerError(message.code, message.message)
@@ -199,6 +201,11 @@ class TcpClient(
         val out = writer ?: return false
         val id = "c-${commandCounter.incrementAndGet()}"
         return writeLine(out, Protocol.cmdFrame(action, id, ack = true))
+    }
+
+    suspend fun sendLaserSettings(settings: AppSettings): Boolean {
+        val out = writer ?: return false
+        return writeLine(out, Protocol.laserSettingsFrame(settings.sanitized()))
     }
 
     suspend fun sayGoodbye() {

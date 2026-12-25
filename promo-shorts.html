@@ -1,0 +1,1170 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SlideX — আপনার ফোন, আপনার প্রেজেন্টেশন রিমোট</title>
+  <style>
+    @font-face {
+      font-family: "SlideXBench";
+      src: local("Noto Sans Bengali"), local("Hind Siliguri");
+    }
+  </style>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, Easing, spring, sceneWindow, withAlpha, createRng } from "/core/runtime/motion.js";
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load image: ${src}`));
+    img.src = src;
+  });
+}
+
+const [phoneImg, desktopImg, logoImg] = await Promise.all([
+  loadImage("./assets/screenshot-phone.png"),
+  loadImage("./assets/screenshot-desktop.png"),
+  loadImage("./assets/slidex.png"),
+  document.fonts.ready,
+]);
+
+const FONT_BN = '"Noto Sans Bengali", "Hind Siliguri", Inter, sans-serif';
+const FONT_EN = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
+const PALETTE = {
+  bgTop: "#F8F6F1",
+  bgMid: "#F2EFE8",
+  bgBottom: "#E6E0D5",
+  ink: "#0F172A",
+  inkSoft: "#334155",
+  inkMuted: "#64748B",
+  accent: "#EF4444",
+  accentBright: "#FF3B30",
+  green: "#10B981",
+  blue: "#3B82F6",
+  amber: "#F59E0B",
+  cardBg: "rgba(255, 255, 255, 0.92)",
+  cardBorder: "rgba(15, 23, 42, 0.09)",
+  bezel: "#141417",
+  bezelRim: "#3F3F46",
+};
+
+const SCENES = [
+  { id: "hook",    start: 0.0,  end: 4.8,  onScreen: "ল্যাপটপে বারবার যাওয়া?" },
+  { id: "intro",   start: 4.8,  end: 11.6, onScreen: "আপনার ফোনই এখন রিমোট" },
+  { id: "pair",    start: 11.6, end: 17.8, onScreen: "Pair করুন • Ready!" },
+  { id: "control", start: 17.8, end: 26.5, onScreen: "Next • Previous • সহজ নিয়ন্ত্রণ" },
+  { id: "laser",   start: 26.5, end: 36.0, onScreen: "Laser pointer—আপনার নিয়ন্ত্রণে" },
+  { id: "style",   start: 36.0, end: 46.0, onScreen: "Size বদলান • Colour বাছুন • Live apply" },
+  { id: "benefit", start: 46.0, end: 53.8, onScreen: "কম ঝামেলা। আরও আত্মবিশ্বাস।" },
+  { id: "end",     start: 53.8, end: 60.0, onScreen: "SlideX" },
+];
+
+const CAPTIONS = [
+  { start: 0.25,  end: 4.65,  text: "প্রেজেন্টেশনের মাঝখানে স্লাইড বদলাতে বারবার ল্যাপটপে দৌড়াতে হয়?" },
+  { start: 5.00,  end: 11.40, text: "এবার সেই ঝামেলা বাদ। SlideX-এ আপনার Android ফোনটাই হয়ে উঠবে presentation remote।" },
+  { start: 11.80, end: 17.40, text: "ফোনকে কম্পিউটারের সঙ্গে পেয়ার করুন—আর প্রেজেন্টেশন চালান নিজের জায়গা থেকেই।" },
+  { start: 18.00, end: 25.50, text: "স্লাইড এগিয়ে নিন, আগের স্লাইডে ফিরুন—সবকিছু আপনার হাতের মুঠোয়।" },
+  { start: 26.70, end: 35.40, text: "কোনো গুরুত্বপূর্ণ জায়গা দেখাতে হবে? ফোন থেকেই চালু করুন laser pointer—আর দর্শকদের মনোযোগ নিয়ে যান ঠিক সেখানেই।" },
+  { start: 36.20, end: 45.20, text: "পছন্দমতো বদলান pointer-এর dot size, glow আর colour। আপনার ফোনে পরিবর্তন করুন—ডেস্কটপে দেখুন সঙ্গে সঙ্গেই।" },
+  { start: 46.20, end: 53.40, text: "আর ল্যাপটপের কাছে ছুটতে হবে না। মনোযোগ দিন আপনার প্রেজেন্টেশনে—নিয়ন্ত্রণ থাকুক আপনার হাতে।" },
+  { start: 54.00, end: 59.80, text: "SlideX—আপনার ফোন, আপনার প্রেজেন্টেশন রিমোট।" },
+];
+
+const EVENTS = [
+  { t: 2.55, sfx: "shutter",    gain: 0.72 },
+  { t: 4.85, sfx: "whoosh",     gain: 0.65 },
+  { t: 6.20, sfx: "pop",        gain: 0.55 },
+  { t: 11.65, sfx: "whoosh",    gain: 0.60 },
+  { t: 13.40, sfx: "radar_ping",gain: 0.62 },
+  { t: 15.60, sfx: "chime",     gain: 0.65 },
+  { t: 17.85, sfx: "whoosh",    gain: 0.55 },
+  { t: 19.60, sfx: "click",     gain: 0.72 },
+  { t: 21.80, sfx: "click",     gain: 0.72 },
+  { t: 24.00, sfx: "click",     gain: 0.70 },
+  { t: 26.55, sfx: "whoosh",    gain: 0.55 },
+  { t: 28.40, sfx: "pop",       gain: 0.65 },
+  { t: 31.60, sfx: "marker",    gain: 0.65 },
+  { t: 36.05, sfx: "whoosh",    gain: 0.55 },
+  { t: 38.60, sfx: "data_tick", gain: 0.60 },
+  { t: 40.40, sfx: "data_tick", gain: 0.60 },
+  { t: 42.20, sfx: "data_tick", gain: 0.60 },
+  { t: 44.00, sfx: "pop",       gain: 0.62 },
+  { t: 46.05, sfx: "whoosh",    gain: 0.55 },
+  { t: 53.85, sfx: "chime",     gain: 0.72 },
+];
+
+const st = new ExplainerStage({
+  id: "slidex-shorts-promo",
+  title: "SlideX YouTube Shorts Promo",
+  aspect: "9:16",
+  duration: 60.0,
+  fps: 30,
+  bg: PALETTE.bgTop,
+  chapters: SCENES.map((s) => ({ title: s.onScreen, start: s.start, end: s.end })),
+  captions: CAPTIONS,
+  events: EVENTS,
+});
+st.meta.bgm = "editorial_pulse";
+st.meta.narration = CAPTIONS.map((c) => c.text).join(" ");
+
+// Deterministic ambient light motes
+const rng = createRng(2026);
+const MOTES = Array.from({ length: 18 }, () => ({
+  x: rng(),
+  y: rng(),
+  r: 4 + rng() * 14,
+  speed: 0.012 + rng() * 0.025,
+  phase: rng() * Math.PI * 2,
+  alpha: 0.14 + rng() * 0.25,
+}));
+
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function drawStudioBackdrop(ctx, W, H, t, accentTint = PALETTE.accent) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, PALETTE.bgTop);
+  g.addColorStop(0.55, PALETTE.bgMid);
+  g.addColorStop(1, PALETTE.bgBottom);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Studio key-light & subtle warm/coral rim glow
+  ctx.save();
+  const keyLight = ctx.createRadialGradient(W * 0.5, H * 0.36, 30, W * 0.5, H * 0.36, 680);
+  keyLight.addColorStop(0, "rgba(255, 255, 255, 0.92)");
+  keyLight.addColorStop(0.6, "rgba(255, 255, 255, 0.35)");
+  keyLight.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.fillStyle = keyLight;
+  ctx.fillRect(0, 0, W, H);
+
+  const rimGlow = ctx.createRadialGradient(W * 0.5, H * 0.56, 20, W * 0.5, H * 0.56, 520);
+  rimGlow.addColorStop(0, withAlpha(accentTint, 0.075));
+  rimGlow.addColorStop(1, withAlpha(accentTint, 0));
+  ctx.fillStyle = rimGlow;
+  ctx.fillRect(0, 0, W, H);
+
+  // Perspective floor horizon line & subtle architectural grid
+  const horizonY = H * 0.64;
+  ctx.strokeStyle = "rgba(15, 23, 42, 0.032)";
+  ctx.lineWidth = 1;
+  for (let x = 90; x < W; x += 90) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = 90; y < H; y += 90) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+
+  // Soft studio floor reflection gradient
+  const floorG = ctx.createLinearGradient(0, horizonY, 0, H);
+  floorG.addColorStop(0, "rgba(15, 23, 42, 0.035)");
+  floorG.addColorStop(0.25, "rgba(15, 23, 42, 0.01)");
+  floorG.addColorStop(1, "rgba(15, 23, 42, 0)");
+  ctx.fillStyle = floorG;
+  ctx.fillRect(0, horizonY, W, H - horizonY);
+
+  // Floating ambient bokeh motes
+  for (const m of MOTES) {
+    const mx = (m.x * W + Math.sin(t * 0.5 + m.phase) * 28);
+    const my = ((m.y - t * m.speed) % 1 + 1) % 1 * H;
+    ctx.fillStyle = `rgba(255, 255, 255, ${m.alpha})`;
+    ctx.beginPath();
+    ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawPhoneMockup(ctx, cx, cy, targetH, alpha = 1, tapPos = null, opts = {}) {
+  const { sheenT = -1, tilt = 0, scale = 1, glowColor = null } = opts;
+  const aspect = phoneImg.naturalWidth / phoneImg.naturalHeight;
+  const screenH = targetH;
+  const screenW = screenH * aspect;
+  const pad = Math.max(12, screenW * 0.044);
+  const frameW = screenW + pad * 2;
+  const frameH = screenH + pad * 2;
+  const fx = -frameW / 2;
+  const fy = -frameH / 2;
+  const radius = Math.max(28, frameW * 0.115);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (tilt !== 0) ctx.rotate(tilt);
+  if (scale !== 1) ctx.scale(scale, scale);
+  ctx.globalAlpha = alpha;
+
+  // Ambient glow behind device if active
+  if (glowColor) {
+    const dg = ctx.createRadialGradient(0, 0, frameW * 0.2, 0, 0, frameH * 0.72);
+    dg.addColorStop(0, withAlpha(glowColor, 0.22));
+    dg.addColorStop(1, withAlpha(glowColor, 0));
+    ctx.fillStyle = dg;
+    ctx.fillRect(-frameW, -frameH * 0.75, frameW * 2, frameH * 1.5);
+  }
+
+  // Contact shadow + soft studio drop shadow
+  ctx.shadowColor = "rgba(15, 23, 42, 0.28)";
+  ctx.shadowBlur = 54;
+  ctx.shadowOffsetY = 26;
+  ctx.fillStyle = PALETTE.bezel;
+  rrect(ctx, fx, fy, frameW, frameH, radius);
+  ctx.fill();
+
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  // Brushed titanium outer rim highlight
+  const rimGrad = ctx.createLinearGradient(fx, fy, fx + frameW, fy + frameH);
+  rimGrad.addColorStop(0, "#71717A");
+  rimGrad.addColorStop(0.35, "#27272A");
+  rimGrad.addColorStop(0.7, "#52525B");
+  rimGrad.addColorStop(1, "#18181B");
+  ctx.strokeStyle = rimGrad;
+  ctx.lineWidth = 3.5;
+  rrect(ctx, fx, fy, frameW, frameH, radius);
+  ctx.stroke();
+
+  // Hardware buttons
+  ctx.fillStyle = "#3F3F46";
+  rrect(ctx, fx + frameW - 1, fy + frameH * 0.23, 5, frameH * 0.085, 2);
+  ctx.fill();
+  rrect(ctx, fx + frameW - 1, fy + frameH * 0.34, 5, frameH * 0.125, 2);
+  ctx.fill();
+
+  // Unmodified real screenshot clipped inside bezel
+  const sx = fx + pad;
+  const sy = fy + pad;
+  ctx.save();
+  rrect(ctx, sx, sy, screenW, screenH, Math.max(18, radius - pad * 0.72));
+  ctx.clip();
+  ctx.drawImage(phoneImg, sx, sy, screenW, screenH);
+
+  // Subtle diagonal glass sheen sweep (doesn't alter UI colors, just specular reflection)
+  if (sheenT >= 0 && sheenT <= 1) {
+    const sweepX = lerp(sx - screenW * 0.8, sx + screenW * 1.4, sheenT);
+    const sg = ctx.createLinearGradient(sweepX, sy, sweepX + screenW * 0.45, sy + screenH * 0.45);
+    sg.addColorStop(0, "rgba(255,255,255,0)");
+    sg.addColorStop(0.5, "rgba(255,255,255,0.12)");
+    sg.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = sg;
+    ctx.fillRect(sx, sy, screenW, screenH);
+  }
+
+  // Optional tap / aim ripple overlay
+  if (tapPos && tapPos.alpha > 0.01) {
+    const tx = sx + screenW * tapPos.nx;
+    const ty = sy + screenH * tapPos.ny;
+    const r = tapPos.radius || 32;
+    ctx.save();
+    ctx.globalAlpha = alpha * tapPos.alpha;
+    ctx.beginPath();
+    ctx.arc(tx, ty, r * 1.5, 0, Math.PI * 2);
+    ctx.strokeStyle = tapPos.color || PALETTE.accentBright;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(tx, ty, r * 0.65, 0, Math.PI * 2);
+    ctx.fillStyle = withAlpha(tapPos.color || PALETTE.accentBright, 0.35);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  ctx.restore();
+  return { screenW, screenH, frameW, frameH };
+}
+
+function drawLaptopMockup(ctx, cx, cy, screenW, alpha = 1, opts = {}) {
+  const { tilt = 0, scale = 1, sheenT = -1 } = opts;
+  const aspect = desktopImg.naturalWidth / desktopImg.naturalHeight;
+  const screenH = screenW / aspect;
+  const bezel = Math.max(12, screenW * 0.026);
+  const lidW = screenW + bezel * 2;
+  const lidH = screenH + bezel * 2;
+  const lx = -lidW / 2;
+  const ly = -lidH / 2;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (tilt !== 0) ctx.rotate(tilt);
+  if (scale !== 1) ctx.scale(scale, scale);
+  ctx.globalAlpha = alpha;
+
+  // Drop shadow
+  ctx.shadowColor = "rgba(15, 23, 42, 0.25)";
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetY = 20;
+  ctx.fillStyle = "#141417";
+  rrect(ctx, lx, ly, lidW, lidH, 18);
+  ctx.fill();
+
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  ctx.strokeStyle = "#52525B";
+  ctx.lineWidth = 2.5;
+  rrect(ctx, lx, ly, lidW, lidH, 18);
+  ctx.stroke();
+
+  // Camera dot
+  ctx.fillStyle = "#3F3F46";
+  ctx.beginPath();
+  ctx.arc(0, ly + bezel * 0.5, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Unmodified desktop screenshot
+  const sx = lx + bezel;
+  const sy = ly + bezel;
+  ctx.save();
+  rrect(ctx, sx, sy, screenW, screenH, 8);
+  ctx.clip();
+  ctx.drawImage(desktopImg, sx, sy, screenW, screenH);
+
+  if (sheenT >= 0 && sheenT <= 1) {
+    const sweepX = lerp(sx - screenW * 0.6, sx + screenW * 1.4, sheenT);
+    const sg = ctx.createLinearGradient(sweepX, sy, sweepX + screenW * 0.35, sy + screenH * 0.5);
+    sg.addColorStop(0, "rgba(255,255,255,0)");
+    sg.addColorStop(0.5, "rgba(255,255,255,0.10)");
+    sg.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = sg;
+    ctx.fillRect(sx, sy, screenW, screenH);
+  }
+  ctx.restore();
+
+  // Metallic aluminum base deck
+  const baseW = lidW * 1.13;
+  const baseH = Math.max(14, screenW * 0.028);
+  const bx = -baseW / 2;
+  const by = ly + lidH - 2;
+  const bg = ctx.createLinearGradient(0, by, 0, by + baseH);
+  bg.addColorStop(0, "#E4E4E7");
+  bg.addColorStop(0.5, "#D4D4D8");
+  bg.addColorStop(1, "#A1A1AA");
+  ctx.fillStyle = bg;
+  rrect(ctx, bx, by, baseW, baseH, [2, 2, 10, 10]);
+  ctx.fill();
+
+  ctx.fillStyle = "#71717A";
+  rrect(ctx, -40, by, 80, 4, [0, 0, 4, 4]);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawSlideContent(ctx, x, y, w, h, slideIdx) {
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(x, y, w, h);
+
+  // Clean slide top bar
+  ctx.fillStyle = "#F8FAFC";
+  ctx.fillRect(x, y, w, 54);
+  ctx.fillStyle = "#E2E8F0";
+  ctx.fillRect(x, y + 54, w, 2);
+
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = i === slideIdx ? PALETTE.accent : "#CBD5E1";
+    ctx.beginPath();
+    ctx.arc(x + 30 + i * 18, y + 27, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.font = `700 20px ${FONT_EN}`;
+  ctx.fillStyle = "#475569";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`0${slideIdx + 1} / 03`, x + w - 26, y + 27);
+
+  if (slideIdx === 0) {
+    ctx.textAlign = "left";
+    ctx.font = `800 28px ${FONT_EN}`;
+    ctx.fillStyle = "#0F172A";
+    ctx.fillText("Q4 Revenue Growth", x + 34, y + 98);
+    ctx.font = `500 17px ${FONT_EN}`;
+    ctx.fillStyle = "#64748B";
+    ctx.fillText("Regional performance overview", x + 34, y + 128);
+
+    const bars = [0.42, 0.58, 0.51, 0.76, 0.92];
+    const barW = (w - 136) / bars.length - 18;
+    const baseY = y + h - 42;
+    const maxH = h - 205;
+    bars.forEach((v, i) => {
+      const bx = x + 62 + i * (barW + 18);
+      const bh = maxH * v;
+      const g = ctx.createLinearGradient(0, baseY - bh, 0, baseY);
+      if (i === bars.length - 1) {
+        g.addColorStop(0, "#FF3B30");
+        g.addColorStop(1, "#DC2626");
+      } else {
+        g.addColorStop(0, "#CBD5E1");
+        g.addColorStop(1, "#94A3B8");
+      }
+      ctx.fillStyle = g;
+      rrect(ctx, bx, baseY - bh, barW, bh, [8, 8, 2, 2]);
+      ctx.fill();
+    });
+  } else if (slideIdx === 1) {
+    ctx.textAlign = "left";
+    ctx.font = `800 28px ${FONT_EN}`;
+    ctx.fillStyle = "#0F172A";
+    ctx.fillText("Audience Engagement", x + 34, y + 98);
+    ctx.font = `800 42px ${FONT_EN}`;
+    ctx.fillStyle = "#10B981";
+    ctx.fillText("+148%", x + w - 175, y + 108);
+
+    const pts = [
+      [x + 58, y + h - 64],
+      [x + w * 0.30, y + h - 118],
+      [x + w * 0.52, y + h - 98],
+      [x + w * 0.74, y + h - 198],
+      [x + w - 68, y + h - 246],
+    ];
+
+    // Subtle area fill under curve
+    const ag = ctx.createLinearGradient(0, y + 140, 0, y + h - 40);
+    ag.addColorStop(0, "rgba(37, 99, 235, 0.16)");
+    ag.addColorStop(1, "rgba(37, 99, 235, 0.0)");
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], y + h - 40);
+    pts.forEach(([px, py]) => ctx.lineTo(px, py));
+    ctx.lineTo(pts[pts.length - 1][0], y + h - 40);
+    ctx.closePath();
+    ctx.fillStyle = ag;
+    ctx.fill();
+
+    ctx.beginPath();
+    pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+    ctx.strokeStyle = "#2563EB";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    pts.forEach(([px, py], i) => {
+      ctx.beginPath();
+      ctx.arc(px, py, i === 3 ? 10 : 6, 0, Math.PI * 2);
+      ctx.fillStyle = i === 3 ? PALETTE.accent : "#2563EB";
+      ctx.fill();
+    });
+  } else {
+    ctx.textAlign = "left";
+    ctx.font = `800 28px ${FONT_EN}`;
+    ctx.fillStyle = "#0F172A";
+    ctx.fillText("Key Milestones", x + 34, y + 98);
+
+    const items = ["1. Wireless Control", "2. Live Laser Pointer", "3. Instant Focus"];
+    items.forEach((txt, i) => {
+      const iy = y + 155 + i * 70;
+      ctx.fillStyle = "#F1F5F9";
+      rrect(ctx, x + 34, iy, w - 68, 52, 12);
+      ctx.fill();
+      ctx.font = `700 21px ${FONT_EN}`;
+      ctx.fillStyle = "#1E293B";
+      ctx.fillText(txt, x + 56, iy + 27);
+    });
+  }
+}
+
+function drawPresentationDisplay(ctx, cx, cy, w, h, slideIdx, laser = null, alpha = 1, trail = null) {
+  const x = cx - w / 2;
+  const y = cy - h / 2;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // TV / Display frame with studio shadow & stand neck
+  ctx.fillStyle = "#CBD5E1";
+  rrect(ctx, cx - 22, y + h + 10, 44, 28, 4);
+  ctx.fill();
+  ctx.fillStyle = "#94A3B8";
+  rrect(ctx, cx - 90, y + h + 34, 180, 10, 5);
+  ctx.fill();
+
+  ctx.shadowColor = "rgba(15, 23, 42, 0.20)";
+  ctx.shadowBlur = 42;
+  ctx.shadowOffsetY = 16;
+  ctx.fillStyle = "#141417";
+  rrect(ctx, x - 12, y - 12, w + 24, h + 24, 20);
+  ctx.fill();
+
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = "#3F3F46";
+  ctx.lineWidth = 2;
+  rrect(ctx, x - 12, y - 12, w + 24, h + 24, 20);
+  ctx.stroke();
+
+  ctx.save();
+  rrect(ctx, x, y, w, h, 10);
+  ctx.clip();
+
+  drawSlideContent(ctx, x, y, w, h, slideIdx);
+
+  // Optional laser comet trail
+  if (trail && trail.length > 1) {
+    for (let i = 1; i < trail.length; i++) {
+      const p0 = trail[i - 1];
+      const p1 = trail[i];
+      const frac = i / trail.length;
+      ctx.save();
+      ctx.globalAlpha = alpha * frac * 0.45;
+      ctx.strokeStyle = laser?.color || PALETTE.accentBright;
+      ctx.lineWidth = (laser?.size || 12) * 0.55 * frac;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x + w * p0.nx, y + h * p0.ny);
+      ctx.lineTo(x + w * p1.nx, y + h * p1.ny);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Live laser dot
+  if (laser && laser.alpha > 0.01) {
+    const lx = x + w * laser.nx;
+    const ly = y + h * laser.ny;
+    const r = laser.size || 12;
+    const glowR = laser.glow || r * 3.0;
+    const col = laser.color || PALETTE.accentBright;
+
+    ctx.save();
+    ctx.globalAlpha = alpha * laser.alpha;
+    const lg = ctx.createRadialGradient(lx, ly, r * 0.15, lx, ly, glowR);
+    lg.addColorStop(0, withAlpha(col, 0.90));
+    lg.addColorStop(0.42, withAlpha(col, 0.38));
+    lg.addColorStop(1, withAlpha(col, 0));
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(lx, ly, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.arc(lx, ly, r * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = col;
+    ctx.lineWidth = Math.max(3, r * 0.34);
+    ctx.beginPath();
+    ctx.arc(lx, ly, r * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawSceneHeader(ctx, eyebrow, headline, enterP, alpha = 1) {
+  if (alpha <= 0.01) return;
+  const slideY = (1 - enterP) * 22;
+  ctx.save();
+  ctx.globalAlpha = alpha * clamp(enterP * 1.4, 0, 1);
+
+  if (eyebrow) {
+    st.drawChip(eyebrow, st.W / 2, 160 + slideY, {
+      size: 18,
+      weight: 700,
+      family: FONT_EN,
+      bg: "rgba(15, 23, 42, 0.06)",
+      border: "rgba(15, 23, 42, 0.12)",
+      color: PALETTE.inkSoft,
+      align: "center",
+      padX: 18,
+      padY: 7,
+      radius: 99,
+    });
+  }
+
+  st.drawText(headline, st.W / 2, 244 + slideY, {
+    maxWidth: st.safe.w - 40,
+    size: 46,
+    weight: 800,
+    family: FONT_BN,
+    color: PALETTE.ink,
+    align: "center",
+    baseline: "middle",
+    role: "headline",
+  });
+
+  // Crisp accent bar
+  const barW = 84 * enterP;
+  ctx.fillStyle = PALETTE.accentBright;
+  rrect(ctx, st.W / 2 - barW / 2, 286 + slideY, barW, 5, 3);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawCaptionPill(ctx, t) {
+  const active = CAPTIONS.find((c) => t >= c.start && t <= c.end);
+  if (!active) return;
+
+  const fadeIn = clamp((t - active.start) / 0.22, 0, 1);
+  const fadeOut = clamp((active.end - t) / 0.22, 0, 1);
+  const alpha = Math.min(fadeIn, fadeOut);
+  if (alpha <= 0.02) return;
+
+  const boxW = st.safe.w - 24;
+  const cx = st.W / 2;
+  const cy = st.safe.y + st.safe.h - 92;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  ctx.font = `600 29px ${FONT_BN}`;
+  const words = active.text.split(/\s+/);
+  let lines = 1;
+  let cur = words[0] || "";
+  for (let i = 1; i < words.length; i++) {
+    const cand = `${cur} ${words[i]}`;
+    if (ctx.measureText(cand).width <= boxW - 56) cur = cand;
+    else { lines++; cur = words[i]; }
+  }
+  const lineH = 40;
+  const boxH = Math.max(92, lines * lineH + 34);
+  const topY = cy - boxH / 2;
+
+  // Frosted dark glass pill with crisp top specular border
+  ctx.shadowColor = "rgba(15, 23, 42, 0.22)";
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 10;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  rrect(ctx, cx - boxW / 2, topY, boxW, boxH, 24);
+  ctx.fill();
+
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.lineWidth = 1.5;
+  rrect(ctx, cx - boxW / 2, topY, boxW, boxH, 24);
+  ctx.stroke();
+
+  st.drawParagraph(active.text, cx, topY + 24, boxW - 56, lineH, {
+    size: 29,
+    weight: 600,
+    family: FONT_BN,
+    color: "#FFFFFF",
+    align: "center",
+    baseline: "top",
+    role: "caption",
+  });
+
+  ctx.restore();
+}
+
+st.start((t) => {
+  const ctx = st.ctx;
+  const { W, H } = st;
+
+  // Dynamic subtle accent tint per scene
+  let bgTint = PALETTE.accent;
+  if (t >= 11.6 && t < 17.8) bgTint = PALETTE.green;
+  else if (t >= 36.0 && t < 46.0) {
+    const swatches = [PALETTE.accentBright, PALETTE.green, PALETTE.blue, PALETTE.amber];
+    bgTint = swatches[Math.min(3, Math.floor((t - 36.0) / 2.3))];
+  }
+  drawStudioBackdrop(ctx, W, H, t, bgTint);
+
+  // =========================================================================
+  // SCENE 1 (0.0 - 4.8s): Hook — Running back & forth + freeze frame + zoom
+  // =========================================================================
+  const s1 = sceneWindow(t, 0.0, 4.8, 0.25, 0.25);
+  if (s1.active) {
+    const enter = spring(clamp(t / 0.65, 0, 1));
+    const freezeAt = 2.55;
+    const isFrozen = t >= freezeAt;
+    const actT = isFrozen ? freezeAt : t;
+    const zoomP = isFrozen ? Easing.easeOutCubic(clamp((t - freezeAt) / 0.85, 0, 1)) : 0;
+
+    st.useCamera({ zoom: 1 + zoomP * 0.26, x: -zoomP * 30, y: -zoomP * 40, t }, () => {
+      drawSceneHeader(ctx, "THE PROBLEM", "ল্যাপটপে বারবার যাওয়া?", enter, s1.alpha);
+
+      // Large presentation display
+      drawPresentationDisplay(ctx, W * 0.5, 620, 760, 430, Math.floor(actT * 0.9) % 2, null, s1.alpha);
+
+      // Lectern + laptop on right
+      ctx.save();
+      ctx.globalAlpha = s1.alpha;
+      const lecG = ctx.createLinearGradient(730, 1070, 920, 1340);
+      lecG.addColorStop(0, "#E2DDD3");
+      lecG.addColorStop(1, "#CBC3B5");
+      ctx.fillStyle = lecG;
+      rrect(ctx, 735, 1075, 185, 270, 16);
+      ctx.fill();
+      ctx.restore();
+      drawLaptopMockup(ctx, 825, 1000, 230, s1.alpha);
+
+      // Motion-trail dashed arc showing frustrating trips back & forth
+      const trips = Math.min(4, 1 + Math.floor(actT * 1.3));
+      ctx.save();
+      ctx.globalAlpha = s1.alpha * 0.85;
+      ctx.setLineDash([12, 10]);
+      ctx.lineDashOffset = -actT * 60;
+      ctx.strokeStyle = PALETTE.accentBright;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(260, 1210);
+      ctx.quadraticCurveTo(490, 1110, 680, 1160);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Moving presenter indicator badge (clean editorial vector, not stick figure)
+      const dash = (Math.sin(actT * 3.8) + 1) * 0.5;
+      const px = lerp(260, 665, dash);
+      const py = 1215 - Math.sin(dash * Math.PI) * 35;
+
+      // Motion blur ghost behind badge
+      if (!isFrozen) {
+        ctx.globalAlpha = s1.alpha * 0.22;
+        ctx.fillStyle = PALETTE.accentBright;
+        ctx.beginPath();
+        ctx.arc(px - Math.cos(actT * 3.8) * 28, py, 34, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.globalAlpha = s1.alpha;
+      ctx.shadowColor = "rgba(15, 23, 42, 0.22)";
+      ctx.shadowBlur = 22;
+      ctx.shadowOffsetY = 8;
+      ctx.fillStyle = "#FFFFFF";
+      rrect(ctx, px - 105, py - 42, 210, 84, 22);
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = PALETTE.accentBright;
+      ctx.lineWidth = 3;
+      rrect(ctx, px - 105, py - 42, 210, 84, 22);
+      ctx.stroke();
+
+      st.drawText(`Walk #${trips}`, px, py, {
+        size: 26,
+        weight: 800,
+        family: FONT_EN,
+        color: PALETTE.accentBright,
+        align: "center",
+        baseline: "middle",
+      });
+
+      // Freeze-frame focus brackets around the trip
+      if (isFrozen) {
+        const bA = clamp((t - freezeAt) / 0.25, 0, 1) * s1.alpha;
+        ctx.globalAlpha = bA;
+        ctx.strokeStyle = PALETTE.accentBright;
+        ctx.lineWidth = 5;
+        const bx0 = 150, bx1 = 930, by0 = 910, by1 = 1360;
+        for (const [cx0, cy0, dx, dy] of [[bx0,by0,1,1],[bx1,by0,-1,1],[bx0,by1,1,-1],[bx1,by1,-1,-1]]) {
+          ctx.beginPath();
+          ctx.moveTo(cx0 + dx * 36, cy0);
+          ctx.lineTo(cx0, cy0);
+          ctx.lineTo(cx0, cy0 + dy * 36);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    });
+
+    if (t >= freezeAt && t < freezeAt + 0.25) {
+      const flashA = (1 - (t - freezeAt) / 0.25) * 0.55;
+      ctx.fillStyle = `rgba(255, 255, 255, ${flashA})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  // =========================================================================
+  // SCENE 2 (4.8 - 11.6s): SlideX Intro — Hero Phone Reveal + Specular Sheen
+  // =========================================================================
+  const s2 = sceneWindow(t, 4.8, 11.6, 0.3, 0.3);
+  if (s2.active) {
+    const local = t - 4.8;
+    const enter = spring(clamp(local / 0.85, 0, 1));
+    const sheenT = clamp((local - 1.1) / 1.4, -0.1, 1.1);
+    st.useCamera({ zoom: 1 + Math.sin(local * 0.45) * 0.018, t }, () => {
+      drawSceneHeader(ctx, "MEET SLIDEX", "আপনার ফোনই এখন রিমোট", enter, s2.alpha);
+
+      const py = lerp(1360, 955, enter);
+      drawPhoneMockup(ctx, W * 0.5, py, 980, s2.alpha, null, {
+        sheenT,
+        tilt: lerp(0.06, 0, enter),
+        scale: lerp(0.88, 1, enter),
+        glowColor: PALETTE.accentBright,
+      });
+    });
+  }
+
+  // =========================================================================
+  // SCENE 3 (11.6 - 17.8s): Pairing — Desktop + Phone + Glowing Data Stream
+  // =========================================================================
+  const s3 = sceneWindow(t, 11.6, 17.8, 0.3, 0.3);
+  if (s3.active) {
+    const local = t - 11.6;
+    const enter = spring(clamp(local / 0.8, 0, 1));
+    const connected = local > 3.7;
+    st.useCamera({ zoom: 1 + local * 0.006, t }, () => {
+      drawSceneHeader(ctx, "INSTANT PAIRING", "Pair করুন • Ready!", enter, s3.alpha);
+
+      drawLaptopMockup(ctx, W * 0.5, lerp(440, 585, enter), 620, s3.alpha, {
+        sheenT: clamp((local - 0.8) / 1.5, -0.1, 1.1),
+      });
+
+      // Glowing vertical sync beam & traveling data pulses
+      ctx.save();
+      ctx.globalAlpha = s3.alpha;
+      const beamCol = connected ? PALETTE.green : PALETTE.accentBright;
+      ctx.strokeStyle = withAlpha(beamCol, 0.25);
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5, 810);
+      ctx.lineTo(W * 0.5, 965);
+      ctx.stroke();
+
+      for (let i = 0; i < 3; i++) {
+        const p = (local * 0.9 + i * 0.33) % 1;
+        const py = lerp(955, 815, p);
+        ctx.fillStyle = beamCol;
+        ctx.beginPath();
+        ctx.arc(W * 0.5, py, 7 * (1 - p * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      drawPhoneMockup(ctx, W * 0.5, lerp(1440, 1230, enter), 530, s3.alpha, null, {
+        glowColor: connected ? PALETTE.green : null,
+      });
+
+      if (connected) {
+        const chipP = spring(clamp((local - 3.7) / 0.45, 0, 1));
+        ctx.save();
+        ctx.globalAlpha = s3.alpha * chipP;
+        st.drawChip("Connected • Ready", W * 0.5, 872, {
+          size: 24,
+          weight: 700,
+          family: FONT_EN,
+          bg: "#ECFDF5",
+          border: "#10B981",
+          color: "#065F46",
+          align: "center",
+          padX: 24,
+          padY: 11,
+          radius: 99,
+          dotColor: "#10B981",
+        });
+        ctx.restore();
+      }
+    });
+  }
+
+  // =========================================================================
+  // SCENE 4 (17.8 - 26.5s): Slide Control — Tactile Taps + Synced Slides
+  // =========================================================================
+  const s4 = sceneWindow(t, 17.8, 26.5, 0.3, 0.3);
+  if (s4.active) {
+    const local = t - 17.8;
+    const enter = spring(clamp(local / 0.7, 0, 1));
+    let slideIdx = 0;
+    if (t >= 19.65 && t < 21.85) slideIdx = 1;
+    else if (t >= 21.85 && t < 24.05) slideIdx = 2;
+    else if (t >= 24.05) slideIdx = 1;
+
+    let tap = null;
+    if (t >= 19.4 && t < 20.1) {
+      const p = (t - 19.4) / 0.7;
+      tap = { nx: 0.70, ny: 0.19, radius: 18 + p * 26, alpha: 1 - p, color: PALETTE.accentBright };
+    } else if (t >= 21.6 && t < 22.3) {
+      const p = (t - 21.6) / 0.7;
+      tap = { nx: 0.70, ny: 0.19, radius: 18 + p * 26, alpha: 1 - p, color: PALETTE.accentBright };
+    } else if (t >= 23.8 && t < 24.5) {
+      const p = (t - 23.8) / 0.7;
+      tap = { nx: 0.30, ny: 0.19, radius: 18 + p * 26, alpha: 1 - p, color: PALETTE.blue };
+    }
+
+    st.useCamera({ zoom: 1 + Math.sin(local * 0.35) * 0.015, t }, () => {
+      drawSceneHeader(ctx, "SLIDE NAVIGATION", "Next • Previous • সহজ নিয়ন্ত্রণ", enter, s4.alpha);
+      drawPresentationDisplay(ctx, W * 0.5, 595, 820, 450, slideIdx, null, s4.alpha);
+      drawPhoneMockup(ctx, W * 0.5, 1215, 610, s4.alpha, tap);
+    });
+  }
+
+  // =========================================================================
+  // SCENE 5 (26.5 - 36.0s): Laser Pointer — Luminous Comet Trail + Target Lock
+  // =========================================================================
+  const s5 = sceneWindow(t, 26.5, 36.0, 0.3, 0.3);
+  if (s5.active) {
+    const local = t - 26.5;
+    const enter = spring(clamp(local / 0.7, 0, 1));
+    const aimP = clamp((t - 28.2) / 0.6, 0, 1);
+    const orbitT = Math.max(0, t - 28.8);
+
+    const posAt = (ot) => ({
+      nx: 0.74 + Math.sin(ot * 1.45) * 0.085,
+      ny: 0.50 + Math.cos(ot * 1.85) * 0.115,
+    });
+    const cur = posAt(orbitT);
+    const trail = aimP > 0.1
+      ? Array.from({ length: 10 }, (_, i) => posAt(Math.max(0, orbitT - (9 - i) * 0.045)))
+      : null;
+
+    const tap = {
+      nx: 0.50 + Math.sin(orbitT * 1.45) * 0.14,
+      ny: 0.58 + Math.cos(orbitT * 1.85) * 0.10,
+      radius: 24,
+      alpha: aimP * 0.9,
+      color: PALETTE.accentBright,
+    };
+
+    st.useCamera({ zoom: 1 + Math.sin(local * 0.3) * 0.015, t }, () => {
+      drawSceneHeader(ctx, "PRECISION POINTER", "Laser pointer—আপনার নিয়ন্ত্রণে", enter, s5.alpha);
+      drawPresentationDisplay(ctx, W * 0.5, 595, 820, 450, 1, {
+        nx: cur.nx,
+        ny: cur.ny,
+        size: 14,
+        glow: 46,
+        color: PALETTE.accentBright,
+        alpha: aimP,
+      }, s5.alpha, trail);
+      drawPhoneMockup(ctx, W * 0.5, 1215, 610, s5.alpha, tap);
+    });
+  }
+
+  // =========================================================================
+  // SCENE 6 (36.0 - 46.0s): Size & Colour — Live Customizer + Real Phone UI
+  // =========================================================================
+  const s6 = sceneWindow(t, 36.0, 46.0, 0.3, 0.3);
+  if (s6.active) {
+    const local = t - 36.0;
+    const enter = spring(clamp(local / 0.7, 0, 1));
+    const swatches = [PALETTE.accentBright, PALETTE.green, PALETTE.blue, PALETTE.amber];
+    const colorIdx = Math.min(3, Math.floor(local / 2.3));
+    const activeColor = swatches[colorIdx];
+    const sizeNorm = clamp(0.25 + (local / 8.5) * 0.70, 0.25, 0.95);
+    const dotSize = lerp(10, 28, sizeNorm);
+    const glowSize = lerp(30, 82, sizeNorm);
+
+    const posAt = (lt) => ({
+      nx: 0.72 + Math.sin(lt * 1.15) * 0.055,
+      ny: 0.48 + Math.cos(lt * 1.35) * 0.065,
+    });
+    const cur = posAt(local);
+    const trail = Array.from({ length: 8 }, (_, i) => posAt(Math.max(0, local - (7 - i) * 0.05)));
+
+    st.useCamera({ zoom: 1 + Math.sin(local * 0.3) * 0.015, t }, () => {
+      drawSceneHeader(ctx, "LIVE CUSTOMIZATION", "Size বদলান • Colour বাছুন • Live apply", enter, s6.alpha);
+
+      drawPresentationDisplay(ctx, W * 0.5, 580, 820, 430, 1, {
+        nx: cur.nx,
+        ny: cur.ny,
+        size: dotSize,
+        glow: glowSize,
+        color: activeColor,
+        alpha: 1,
+      }, s6.alpha, trail);
+
+      drawPhoneMockup(ctx, 305, 1195, 570, s6.alpha, {
+        nx: 0.84,
+        ny: 0.105,
+        radius: 22,
+        alpha: 0.85,
+        color: activeColor,
+      }, { glowColor: activeColor });
+
+      // Glassmorphic motion-graphic control card
+      const gx = 515, gy = 980, gw = 470, gh = 420;
+      ctx.save();
+      ctx.globalAlpha = s6.alpha;
+      ctx.shadowColor = "rgba(15, 23, 42, 0.14)";
+      ctx.shadowBlur = 28;
+      ctx.shadowOffsetY = 10;
+      ctx.fillStyle = PALETTE.cardBg;
+      rrect(ctx, gx, gy, gw, gh, 26);
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = PALETTE.cardBorder;
+      ctx.lineWidth = 2;
+      rrect(ctx, gx, gy, gw, gh, 26);
+      ctx.stroke();
+
+      st.drawText("Dot Size & Glow", gx + 32, gy + 54, {
+        maxWidth: gw - 64,
+        size: 26,
+        weight: 700,
+        family: FONT_EN,
+        color: PALETTE.ink,
+        align: "left",
+      });
+
+      const trX = gx + 32, trY = gy + 114, trW = gw - 64;
+      ctx.fillStyle = "#E2E8F0";
+      rrect(ctx, trX, trY, trW, 12, 6);
+      ctx.fill();
+      ctx.fillStyle = activeColor;
+      rrect(ctx, trX, trY, trW * sizeNorm, 12, 6);
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = activeColor;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(trX + trW * sizeNorm, trY + 6, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      st.drawText("Pointer Colour", gx + 32, gy + 205, {
+        maxWidth: gw - 64,
+        size: 26,
+        weight: 700,
+        family: FONT_EN,
+        color: PALETTE.ink,
+        align: "left",
+      });
+
+      swatches.forEach((sw, i) => {
+        const sx = gx + 70 + i * 104;
+        const sy = gy + 286;
+        ctx.fillStyle = sw;
+        ctx.beginPath();
+        ctx.arc(sx, sy, i === colorIdx ? 30 : 22, 0, Math.PI * 2);
+        ctx.fill();
+        if (i === colorIdx) {
+          ctx.strokeStyle = PALETTE.ink;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 38, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      });
+
+      st.drawChip("Live on Desktop", gx + gw / 2, gy + 346, {
+        size: 22,
+        weight: 700,
+        family: FONT_EN,
+        bg: "#F1F5F9",
+        border: "#CBD5E1",
+        color: PALETTE.ink,
+        align: "center",
+        padX: 22,
+        padY: 9,
+        radius: 99,
+        dotColor: activeColor,
+      });
+
+      ctx.restore();
+    });
+  }
+
+  // =========================================================================
+  // SCENE 7 (46.0 - 53.8s): Benefit — Hands-Free Confidence
+  // =========================================================================
+  const s7 = sceneWindow(t, 46.0, 53.8, 0.3, 0.3);
+  if (s7.active) {
+    const local = t - 46.0;
+    const enter = spring(clamp(local / 0.7, 0, 1));
+    const slideIdx = Math.floor(local / 2.6) % 3;
+    st.useCamera({ zoom: 1 + local * 0.012, t }, () => {
+      drawSceneHeader(ctx, "STAY IN FLOW", "কম ঝামেলা। আরও আত্মবিশ্বাস।", enter, s7.alpha);
+      drawPresentationDisplay(ctx, W * 0.5, 595, 800, 440, slideIdx, {
+        nx: 0.70,
+        ny: 0.45,
+        size: 14,
+        glow: 46,
+        color: PALETTE.accentBright,
+        alpha: 0.92,
+      }, s7.alpha);
+
+      // Untouched laptop on right with calm checkmark
+      drawLaptopMockup(ctx, 760, 1185, 310, s7.alpha * 0.88);
+      // Hero phone on left radiating wireless freedom waves
+      for (let i = 0; i < 3; i++) {
+        const p = (local * 0.7 + i * 0.33) % 1;
+        ctx.save();
+        ctx.globalAlpha = s7.alpha * (1 - p) * 0.45;
+        ctx.strokeStyle = PALETTE.green;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(320, 1185, 130 + p * 110, -Math.PI * 0.75, -Math.PI * 0.25);
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawPhoneMockup(ctx, 320, 1185, 480, s7.alpha, null, { glowColor: PALETTE.green });
+    });
+  }
+
+  // =========================================================================
+  // SCENE 8 (53.8 - 60.0s): End Card — Iconic Product Finale
+  // =========================================================================
+  const s8 = sceneWindow(t, 53.8, 60.0, 0.35, 0.0);
+  if (s8.active) {
+    const local = t - 53.8;
+    const enter = spring(clamp(local / 0.85, 0, 1));
+    st.useCamera({ zoom: 1, t }, () => {
+      // Soft radial spotlight behind SlideX icon
+      ctx.save();
+      ctx.globalAlpha = s8.alpha;
+      const halo = ctx.createRadialGradient(W / 2, 430, 20, W / 2, 430, 260);
+      halo.addColorStop(0, "rgba(239, 68, 68, 0.18)");
+      halo.addColorStop(1, "rgba(239, 68, 68, 0)");
+      ctx.fillStyle = halo;
+      ctx.fillRect(W / 2 - 260, 170, 520, 520);
+
+      const iconSize = 184;
+      const iconX = W / 2 - iconSize / 2;
+      const iconY = lerp(390, 330, enter);
+      ctx.shadowColor = "rgba(15, 23, 42, 0.26)";
+      ctx.shadowBlur = 40;
+      ctx.shadowOffsetY = 16;
+      rrect(ctx, iconX, iconY, iconSize, iconSize, 42);
+      ctx.clip();
+      ctx.drawImage(logoImg, iconX, iconY, iconSize, iconSize);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = s8.alpha;
+      st.drawText("SlideX", W / 2, 600, {
+        maxWidth: 700,
+        size: 92,
+        weight: 800,
+        family: FONT_EN,
+        color: PALETTE.ink,
+        align: "center",
+        baseline: "middle",
+        role: "headline",
+      });
+      st.drawText("আপনার ফোন, আপনার প্রেজেন্টেশন রিমোট", W / 2, 700, {
+        maxWidth: st.safe.w - 60,
+        size: 38,
+        weight: 700,
+        family: FONT_BN,
+        color: PALETTE.inkSoft,
+        align: "center",
+        baseline: "middle",
+        role: "subtitle",
+      });
+      ctx.restore();
+
+      drawLaptopMockup(ctx, 635, 1110, 450, s8.alpha * enter, {
+        sheenT: clamp((local - 0.6) / 1.4, -0.1, 1.1),
+      });
+      drawPhoneMockup(ctx, 275, 1135, 430, s8.alpha * enter, null, {
+        sheenT: clamp((local - 0.4) / 1.4, -0.1, 1.1),
+      });
+    });
+  }
+
+  drawCaptionPill(ctx, t);
+});
+</script>
+</body>
+</html>
