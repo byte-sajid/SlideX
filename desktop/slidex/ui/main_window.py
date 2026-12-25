@@ -14,7 +14,6 @@ from PyQt6.QtWidgets import (
     QColorDialog,
     QComboBox,
     QDoubleSpinBox,
-    QFormLayout,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -40,7 +39,7 @@ from ..net.protocol import build_pairing_uri
 from .icons import app_icon
 from .permissions import accessibility_trusted, open_accessibility_settings
 from .qr import save_qr_png
-from .qr_view import MAX_SIDE_PX, MIN_SIDE_PX, QrView
+from .qr_view import MAX_SIDE_PX, QrView
 
 log = logging.getLogger(__name__)
 
